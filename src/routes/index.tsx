@@ -383,47 +383,115 @@ function ServiceArea() {
   );
 }
 
-const TESTIMONIALS = [
-  { name: "Marco G.", service: "Heavy Duty Recovery", text: "Orozcos rolled out within the hour and got our rig back on the road. True professionals — they live up to the slogan." },
-  { name: "Sandra R.", service: "Emergency Towing", text: "Stuck on I-35 at 2am. The operator was calm, fast and treated my vehicle like his own. Five stars." },
-  { name: "James T.", service: "Crane & Rigging", text: "Best crane crew in South Texas. Safe, on time and dialed in on every lift. We won't use anyone else." },
-  { name: "Lisa M.", service: "Accident Recovery", text: "After a bad accident, they showed up, took charge and made everything easy. Cannot recommend them enough." },
-];
+const GOOGLE_BUSINESS_URL =
+  "https://www.google.com/maps/search/?api=1&query=Orozco's+Crane+Towing+%26+Recovery+8370+Mines+Rd+Laredo+TX+78045";
+const GOOGLE_RATING = 4.3;
+const GOOGLE_REVIEW_COUNT = 90;
+
+/** Review text sourced from the business's public Google Business Profile. */
+const GOOGLE_REVIEWS = [
+  {
+    rating: 5,
+    text: "Broke down on highway. Called and they were there 30 minutes later. Great and prompt service. Friendly and professional. New equipment as well, not a scratch on truck after tow. 5 stars",
+    date: "October 2023",
+  },
+  {
+    rating: 5,
+    text: "Extremely fast service and a very professional. Highly recommended.",
+    date: "November 2024",
+  },
+  {
+    rating: 5,
+    text: "Been using them for crane services for 10 years and just had to use them to load a truck on a trailer. Excellent driver and fast worker.",
+    date: "February 2025",
+  },
+  {
+    rating: 5,
+    text: "Really good and honest guys. They gave me cheap price and did a discount at the end to make the customer happy. The best heavy duty towing in this area. Recomend for fleet guys.",
+    date: "July 2025",
+  },
+  {
+    rating: 5,
+    text: "Today we had an unfortunate event, we didn't see a pot hole… and bam! The rim cracked and the tire exploded. We called Orozcos Crane Towing services to help us out. They were understanding and supportive. Sent us help right away!!! Julio, the driver, arrived in less than an hour, he was nice and very helpful. Even tried to help us change the tire without luck either. But towed our car to our home. We can't be more grateful with their service. Highly recommend them!",
+    date: "November 2023",
+  },
+  {
+    rating: 5,
+    text: "Their wrecker says J & E Crane and Towing, which apparently is the same business. They were very helpful when my truck refused to start up again after I turned it off inside a Blue Beacon's wash bay. They even gave me a ride to a motel afterwards, because it was the middle of the night and my truck was his last tow job in his shift. He took the time to put the end of the drive shaft in a plastic bag so it wouldn't make a mess. Very friendly guy though.",
+    date: "January 2025",
+  },
+  {
+    rating: 5,
+    text: "NIce tow trucks, the price was fair. DISPATCHER WAS PROBABLY THE MOST FRIENDLY person I have ever dealt with in Laredo. From time of call into their dispatch to end of tow 28 minutes. THANKS AGAIN!",
+    date: "September 2019",
+  },
+  {
+    rating: 5,
+    text: "I called late the day prior for an estimate. The dispatcher was professional and friendly. He put me in touch with the crane specialist. I spoke to Marisol another dispatcher who was also friendly and professional. She put me in touch with Jesse who put the quote together. The pricing is competitive and fair. They are prompt.",
+    date: "June 2020",
+  },
+  {
+    rating: 4,
+    text: "Courteous Staff, excellent service. Gave it 4 stars because of the location, it is hard to find.",
+    date: "March 2021",
+  },
+] as const;
 
 function Reviews() {
   const [i, setI] = useState(0);
-  const t = TESTIMONIALS[i];
+  const review = GOOGLE_REVIEWS[i];
   return (
     <section className="bg-background py-20 md:py-28">
       <div className="container-x">
-        <SectionHeader eyebrow="Customer Reviews" title="See Why Customers Choose Orozcos Inc" subtitle="Real reviews from real customers across South Texas." />
+        <SectionHeader
+          eyebrow="Customer Reviews"
+          title="See Why Customers Choose Orozcos Inc"
+          subtitle={`${GOOGLE_RATING} stars on Google · ${GOOGLE_REVIEW_COUNT}+ reviews from customers across South Texas.`}
+        />
         <div className="mx-auto mt-12 max-w-3xl">
           <div className="relative border border-border bg-card p-8 shadow-[var(--shadow-industrial)] sm:p-12">
-            <div className="absolute -top-4 left-8 bg-primary px-4 py-1.5 text-xs font-bold uppercase tracking-widest text-primary-foreground">Verified Review</div>
-            <div className="flex gap-1 text-primary">
-              {[...Array(5)].map((_, n) => (<Star key={n} className="size-5 fill-current" />))}
+            <div className="absolute -top-4 left-8 bg-primary px-4 py-1.5 text-xs font-bold uppercase tracking-widest text-primary-foreground">
+              Google Review
             </div>
-            <p className="mt-5 font-display text-xl leading-relaxed sm:text-2xl">"{t.text}"</p>
+            <div className="flex gap-1 text-primary">
+              {[1, 2, 3, 4, 5].map((star) => (
+                <Star
+                  key={star}
+                  className={`size-5 ${star <= review.rating ? "fill-current" : "fill-none text-border"}`}
+                />
+              ))}
+            </div>
+            <p className="mt-5 text-base leading-relaxed text-foreground sm:text-lg">"{review.text}"</p>
             <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-5">
               <div>
-                <div className="font-display text-base font-bold uppercase">{t.name}</div>
-                <div className="text-xs uppercase tracking-wider text-muted-foreground">{t.service}</div>
+                <div className="font-display text-base font-bold uppercase">Google Customer</div>
+                <div className="text-xs uppercase tracking-wider text-muted-foreground">{review.date}</div>
               </div>
               <div className="flex items-center gap-2">
-                <button aria-label="Previous review" onClick={() => setI((i - 1 + TESTIMONIALS.length) % TESTIMONIALS.length)} className="grid size-10 place-items-center border border-border transition-colors hover:bg-primary hover:text-primary-foreground">
+                <button aria-label="Previous review" onClick={() => setI((i - 1 + GOOGLE_REVIEWS.length) % GOOGLE_REVIEWS.length)} className="grid size-10 place-items-center border border-border transition-colors hover:bg-primary hover:text-primary-foreground">
                   <ChevronLeft className="size-5" />
                 </button>
-                <button aria-label="Next review" onClick={() => setI((i + 1) % TESTIMONIALS.length)} className="grid size-10 place-items-center border border-border transition-colors hover:bg-primary hover:text-primary-foreground">
+                <button aria-label="Next review" onClick={() => setI((i + 1) % GOOGLE_REVIEWS.length)} className="grid size-10 place-items-center border border-border transition-colors hover:bg-primary hover:text-primary-foreground">
                   <ChevronRight className="size-5" />
                 </button>
               </div>
             </div>
           </div>
           <div className="mt-5 flex justify-center gap-2">
-            {TESTIMONIALS.map((_, n) => (
+            {GOOGLE_REVIEWS.map((_, n) => (
               <button key={n} aria-label={`Review ${n + 1}`} onClick={() => setI(n)} className={`h-1.5 transition-all ${n === i ? "w-8 bg-primary" : "w-4 bg-border"}`} />
             ))}
           </div>
+          <p className="mt-8 text-center">
+            <a
+              href={GOOGLE_BUSINESS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-primary transition-colors hover:text-primary/80"
+            >
+              Read all reviews on Google <ArrowRight className="size-4" />
+            </a>
+          </p>
         </div>
       </div>
     </section>
