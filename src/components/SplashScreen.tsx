@@ -1,28 +1,39 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 
 import globeLogoImg from "@/assets/globe-logo.png";
+import { clearSplashPending, markSplashSeen, shouldShowSplash } from "@/lib/splash";
 
-const SPLASH_KEY = "orozcos-splash-seen";
 const HOLD_MS = 2900;
 const EXIT_MS = 650;
 
-type SplashPhase = "idle" | "visible" | "exiting" | "hidden";
+type SplashPhase = "hidden" | "visible" | "exiting";
+
+export function SplashStaticOverlay() {
+  return (
+    <div
+      id="splash-static"
+      className="splash-static-overlay fixed inset-0 z-[100]"
+      style={{ background: "var(--gradient-steel)" }}
+      aria-hidden="true"
+    />
+  );
+}
 
 export function SplashScreen() {
-  const [phase, setPhase] = useState<SplashPhase>("idle");
+  const [phase, setPhase] = useState<SplashPhase>("hidden");
 
   const dismiss = useCallback(() => {
     setPhase((current) => {
       if (current === "exiting" || current === "hidden") return current;
-      sessionStorage.setItem(SPLASH_KEY, "1");
+      markSplashSeen();
       window.setTimeout(() => setPhase("hidden"), EXIT_MS);
       return "exiting";
     });
   }, []);
 
   useEffect(() => {
-    if (sessionStorage.getItem(SPLASH_KEY)) {
-      setPhase("hidden");
+    if (!shouldShowSplash()) {
+      clearSplashPending();
       return;
     }
 
@@ -36,13 +47,22 @@ export function SplashScreen() {
     };
   }, [dismiss]);
 
+  useLayoutEffect(() => {
+    if (phase === "visible" || phase === "exiting") {
+      document.documentElement.classList.add("splash-react-active");
+    } else {
+      document.documentElement.classList.remove("splash-react-active");
+    }
+  }, [phase]);
+
   useEffect(() => {
     if (phase === "exiting" || phase === "hidden") {
+      clearSplashPending();
       document.body.style.overflow = "";
     }
   }, [phase]);
 
-  if (phase === "idle" || phase === "hidden") return null;
+  if (phase === "hidden") return null;
 
   const isExiting = phase === "exiting";
 
@@ -51,7 +71,7 @@ export function SplashScreen() {
       role="presentation"
       aria-hidden={isExiting}
       onClick={dismiss}
-      className={`fixed inset-0 z-[100] flex cursor-pointer items-center justify-center transition-opacity duration-500 ease-out ${
+      className={`fixed inset-0 z-[101] flex cursor-pointer items-center justify-center transition-opacity duration-500 ease-out ${
         isExiting ? "pointer-events-none opacity-0" : "opacity-100"
       }`}
       style={{ background: "var(--gradient-steel)" }}

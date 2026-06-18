@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { SplashScreen } from "@/components/SplashScreen";
+import { SplashScreen, SplashStaticOverlay } from "@/components/SplashScreen";
 import {
   Phone,
   Truck,
@@ -82,8 +82,10 @@ const PHONE_HREF = "tel:+19567243549";
 
 function Home() {
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <>
+      <SplashStaticOverlay />
       <SplashScreen />
+      <div className="splash-page-content min-h-screen bg-background text-foreground">
       <TopBar />
       <Nav />
       <main>
@@ -100,7 +102,8 @@ function Home() {
       </main>
       <Footer />
       <StickyCall />
-    </div>
+      </div>
+    </>
   );
 }
 

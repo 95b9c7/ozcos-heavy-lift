@@ -103,6 +103,26 @@
     letter-spacing: 0.01em;
     text-transform: uppercase;
   }
+
+  html.splash-pending .splash-page-content {
+    visibility: hidden;
+  }
+
+  html.splash-pending body {
+    overflow: hidden;
+  }
+
+  .splash-static-overlay {
+    display: none;
+  }
+
+  html.splash-pending .splash-static-overlay {
+    display: flex;
+  }
+
+  html.splash-react-active .splash-static-overlay {
+    display: none;
+  }
 }
 
 @utility container-x {

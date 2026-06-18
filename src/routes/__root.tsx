@@ -10,6 +10,7 @@ import {
 import { type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
+import { SPLASH_BOOT_SCRIPT, SPLASH_CRITICAL_CSS } from "../lib/splash";
 
 function NotFoundComponent() {
   return (
@@ -104,6 +105,8 @@ function RootShell({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <head>
+        <script dangerouslySetInnerHTML={{ __html: SPLASH_BOOT_SCRIPT }} />
+        <style dangerouslySetInnerHTML={{ __html: SPLASH_CRITICAL_CSS }} />
         <HeadContent />
       </head>
       <body>
