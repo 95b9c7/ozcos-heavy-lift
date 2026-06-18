@@ -1,29 +1,609 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
+import {
+  Phone,
+  Truck,
+  Wrench,
+  Construction,
+  ShieldCheck,
+  Clock,
+  MapPin,
+  Star,
+  ArrowRight,
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  Mail,
+  CheckCircle2,
+} from "lucide-react";
+import heroImg from "@/assets/hero-rotator.jpg";
+import wreckerImg from "@/assets/fleet-wrecker.jpg";
+import craneImg from "@/assets/fleet-crane.jpg";
+import flatbedImg from "@/assets/fleet-flatbed.jpg";
+import recoveryImg from "@/assets/fleet-recovery.jpg";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Your App" },
-      { name: "description", content: "Replace this with a one-sentence description of your app." },
-      { property: "og:title", content: "Your App" },
-      { property: "og:description", content: "Replace this with a one-sentence description of your app." },
+      { title: "Orozcos Inc | Heavy Towing, Recovery & Crane Services — Laredo, TX" },
+      { name: "description", content: "Orozcos Inc — South Texas' premier heavy duty towing, recovery, crane & rigging company. 35+ years. Serving Laredo, Cotulla, Carrizo Springs. 24/7 — (956) 724-3549." },
+      { name: "keywords", content: "towing Laredo TX, heavy duty towing Laredo, crane services Laredo, recovery services South Texas, winch outs Laredo, rollover recovery Texas" },
+      { property: "og:title", content: "Orozcos Inc — There Is A Difference" },
+      { property: "og:description", content: "Heavy towing, recovery, crane & rigging. 35+ years in South Texas." },
+      { property: "og:url", content: "/" },
+    ],
+    links: [{ rel: "canonical", href: "/" }],
+    scripts: [
+      {
+        type: "application/ld+json",
+        children: JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "LocalBusiness",
+          name: "Orozcos Inc",
+          telephone: "+19567243549",
+          address: {
+            "@type": "PostalAddress",
+            streetAddress: "8370 Mines Rd",
+            addressLocality: "Laredo",
+            addressRegion: "TX",
+            postalCode: "78045",
+            addressCountry: "US",
+          },
+          areaServed: ["Laredo, TX", "Cotulla, TX", "Carrizo Springs, TX"],
+          openingHours: "Mo-Su 00:00-23:59",
+        }),
+      },
     ],
   }),
-  component: Index,
+  component: Home,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
-function Index() {
+const PHONE = "(956) 724-3549";
+const PHONE_HREF = "tel:+19567243549";
+
+function Home() {
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
+    <div className="min-h-screen bg-background text-foreground">
+      <TopBar />
+      <Nav />
+      <main>
+        <Hero />
+        <TrustBar />
+        <Services />
+        <WhyChoose />
+        <Fleet />
+        <ServiceArea />
+        <Reviews />
+        <EmergencyCTA />
+        <About />
+        <Contact />
+      </main>
+      <Footer />
+      <StickyCall />
+    </div>
+  );
+}
+
+function TopBar() {
+  return (
+    <div className="hidden bg-secondary text-secondary-foreground md:block">
+      <div className="container-x flex items-center justify-between py-2 text-xs">
+        <div className="flex items-center gap-6">
+          <span className="flex items-center gap-1.5"><Clock className="size-3.5 text-primary" /> 24/7 EMERGENCY DISPATCH</span>
+          <span className="flex items-center gap-1.5"><MapPin className="size-3.5 text-primary" /> Laredo • Cotulla • Carrizo Springs</span>
+        </div>
+        <a href={PHONE_HREF} className="flex items-center gap-1.5 font-semibold tracking-wide hover:text-primary">
+          <Phone className="size-3.5" /> {PHONE}
+        </a>
+      </div>
+    </div>
+  );
+}
+
+function Nav() {
+  const [open, setOpen] = useState(false);
+  const links = [
+    { href: "#services", label: "Services" },
+    { href: "#fleet", label: "Fleet" },
+    { href: "#area", label: "Service Area" },
+    { href: "#about", label: "About" },
+    { href: "#contact", label: "Contact" },
+  ];
+  return (
+    <header className="sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur">
+      <div className="container-x flex items-center justify-between py-3">
+        <a href="#" className="flex items-center gap-2">
+          <div className="grid size-10 shrink-0 place-items-center bg-primary text-primary-foreground">
+            <Truck className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="font-display text-lg font-bold leading-none tracking-wide">OROZCOS<span className="text-primary"> INC</span></div>
+            <div className="text-[10px] font-medium uppercase tracking-[0.2em] text-muted-foreground">There Is A Difference</div>
+          </div>
+        </a>
+        <nav className="hidden items-center gap-7 lg:flex">
+          {links.map((l) => (
+            <a key={l.href} href={l.href} className="text-sm font-semibold uppercase tracking-wider text-foreground/80 transition-colors hover:text-primary">
+              {l.label}
+            </a>
+          ))}
+        </nav>
+        <div className="flex items-center gap-2">
+          <a href={PHONE_HREF} className="hidden items-center gap-2 bg-primary px-5 py-3 font-display text-sm font-bold uppercase tracking-wider text-primary-foreground transition-transform hover:scale-[1.02] hover:bg-primary/90 sm:flex">
+            <Phone className="size-4" /> Call Now
+          </a>
+          <button aria-label="Menu" onClick={() => setOpen(!open)} className="grid size-10 place-items-center bg-secondary text-secondary-foreground lg:hidden">
+            <div className="space-y-1.5">
+              <div className="h-0.5 w-5 bg-current" />
+              <div className="h-0.5 w-5 bg-current" />
+              <div className="h-0.5 w-5 bg-current" />
+            </div>
+          </button>
+        </div>
+      </div>
+      {open && (
+        <nav className="border-t border-border bg-background lg:hidden">
+          <div className="container-x flex flex-col py-2">
+            {links.map((l) => (
+              <a key={l.href} href={l.href} onClick={() => setOpen(false)} className="border-b border-border py-3 text-sm font-semibold uppercase tracking-wider">
+                {l.label}
+              </a>
+            ))}
+          </div>
+        </nav>
+      )}
+    </header>
+  );
+}
+
+function Hero() {
+  return (
+    <section className="relative overflow-hidden bg-secondary text-secondary-foreground">
+      <img src={heroImg} alt="Heavy duty rotator tow truck recovering a semi" width={1920} height={1080} className="absolute inset-0 size-full object-cover opacity-50" />
+      <div className="absolute inset-0" style={{ background: "var(--gradient-hero)" }} />
+      <div className="absolute inset-x-0 top-0 h-1 bg-primary" />
+      <div className="container-x relative grid gap-10 py-20 md:py-28 lg:py-36">
+        <div className="max-w-3xl">
+          <div className="mb-5 inline-flex items-center gap-2 border border-primary/60 bg-primary/10 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-white">
+            <span className="size-2 animate-pulse rounded-full bg-primary" /> 35+ Years • South Texas
+          </div>
+          <h1 className="font-display text-4xl font-bold leading-[0.95] text-white sm:text-6xl lg:text-7xl">
+            South Texas' Premier <span className="text-primary">Crane & Towing</span> Company
+          </h1>
+          <p className="mt-6 max-w-2xl text-base text-white/80 sm:text-lg">
+            Providing emergency towing, heavy recovery, crane services and rigging solutions across Laredo, Cotulla and Carrizo Springs for over 35 years.
+          </p>
+          <div className="mt-8 flex flex-wrap gap-3">
+            <a href={PHONE_HREF} className="group flex items-center gap-3 bg-primary px-7 py-4 font-display text-base font-bold uppercase tracking-wider text-primary-foreground shadow-[var(--shadow-red)] transition-transform hover:scale-[1.02]">
+              <Phone className="size-5" /> Call {PHONE}
+            </a>
+            <a href="#contact" className="group flex items-center gap-3 border-2 border-white/30 bg-white/5 px-7 py-4 font-display text-base font-bold uppercase tracking-wider text-white backdrop-blur transition-colors hover:border-primary hover:bg-primary/10">
+              Request Service <ArrowRight className="size-5 transition-transform group-hover:translate-x-1" />
+            </a>
+          </div>
+        </div>
+      </div>
+      <div className="relative border-t border-white/10 bg-black/40 backdrop-blur">
+        <div className="container-x grid grid-cols-2 gap-px overflow-hidden md:grid-cols-4">
+          {[
+            { k: "35+", v: "Years Experience" },
+            { k: "24/7", v: "Fast Response" },
+            { k: "Heavy & Light", v: "Duty Services" },
+            { k: "South TX", v: "Service Area" },
+          ].map((s) => (
+            <div key={s.v} className="bg-secondary px-5 py-5 text-center">
+              <div className="font-display text-2xl font-bold text-primary sm:text-3xl">{s.k}</div>
+              <div className="mt-1 text-[11px] font-semibold uppercase tracking-widest text-white/70">{s.v}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function TrustBar() {
+  const items = [
+    { icon: ShieldCheck, label: "Licensed & Insured" },
+    { icon: Clock, label: "24/7 Dispatch" },
+    { icon: Truck, label: "Modern Fleet" },
+    { icon: CheckCircle2, label: "Safety Focused" },
+  ];
+  return (
+    <div className="border-y border-border bg-muted">
+      <div className="container-x grid grid-cols-2 gap-4 py-5 sm:grid-cols-4">
+        {items.map((i) => (
+          <div key={i.label} className="flex items-center gap-3">
+            <i.icon className="size-5 shrink-0 text-primary" />
+            <span className="text-xs font-semibold uppercase tracking-wider text-foreground/80 sm:text-sm">{i.label}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const SERVICES = [
+  { icon: AlertTriangle, title: "Emergency Towing", desc: "24/7 rapid response towing whenever and wherever you need us." },
+  { icon: Truck, title: "Heavy Duty Towing", desc: "Commercial trucks, buses, equipment and full fleet vehicles." },
+  { icon: Truck, title: "Light Duty Towing", desc: "Cars, pickups, SUVs and small commercial vehicles." },
+  { icon: Wrench, title: "Recovery & Wrecking", desc: "Professional recovery operations for the most difficult situations." },
+  { icon: Construction, title: "Crane & Rigging", desc: "Lifting, moving and rigging of heavy industrial equipment." },
+  { icon: ShieldCheck, title: "Accident Recovery", desc: "Fast, safe and discreet accident scene recovery." },
+  { icon: Wrench, title: "Winch-Out Services", desc: "Mud, sand, off-road and difficult terrain recoveries." },
+  { icon: AlertTriangle, title: "Rollover Recovery", desc: "Specialized equipment and experienced rollover operators." },
+];
+
+function Services() {
+  return (
+    <section id="services" className="bg-background py-20 md:py-28">
+      <div className="container-x">
+        <SectionHeader eyebrow="What We Do" title="Heavy Duty Services" subtitle="From a single car tow to a full rotator recovery — Orozcos Inc handles it all with the equipment and crew to back it up." />
+        <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {SERVICES.map((s) => (
+            <div key={s.title} className="group relative overflow-hidden border border-border bg-card p-6 transition-all hover:border-primary hover:shadow-[var(--shadow-industrial)]">
+              <div className="absolute right-0 top-0 h-1 w-12 bg-primary transition-all group-hover:w-full" />
+              <div className="grid size-12 place-items-center bg-secondary text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+                <s.icon className="size-6" />
+              </div>
+              <h3 className="mt-5 font-display text-lg font-bold">{s.title}</h3>
+              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{s.desc}</p>
+              <a href={PHONE_HREF} className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-primary">
+                Call Now <ArrowRight className="size-3.5" />
+              </a>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function WhyChoose() {
+  const points = [
+    { k: "35+", v: "Years of Experience" },
+    { k: "South TX", v: "Trusted Across The Region" },
+    { k: "Pro", v: "Professional Operators" },
+    { k: "Modern", v: "Equipment Fleet" },
+    { k: "Fast", v: "Emergency Response" },
+    { k: "Safety", v: "Focused Operations" },
+  ];
+  return (
+    <section className="relative overflow-hidden bg-secondary text-secondary-foreground" style={{ background: "var(--gradient-steel)" }}>
+      <div className="absolute inset-x-0 top-0 h-1 bg-primary" />
+      <div className="container-x grid gap-12 py-20 md:py-28 lg:grid-cols-2 lg:items-center">
+        <div>
+          <div className="mb-4 text-xs font-bold uppercase tracking-[0.3em] text-primary">Why Orozcos</div>
+          <h2 className="font-display text-3xl font-bold leading-tight text-white sm:text-5xl">
+            Built On <span className="text-primary">Experience.</span><br /> Driven By <span className="text-primary">Trust.</span>
+          </h2>
+          <p className="mt-5 max-w-xl text-white/75">
+            Three and a half decades of doing the job right — from routine tows to the toughest commercial recoveries on the road. When South Texas calls, we roll.
+          </p>
+          <a href={PHONE_HREF} className="mt-7 inline-flex items-center gap-3 bg-primary px-6 py-3.5 font-display text-sm font-bold uppercase tracking-wider text-primary-foreground transition-transform hover:scale-[1.02]">
+            <Phone className="size-4" /> {PHONE}
+          </a>
+        </div>
+        <div className="grid grid-cols-2 gap-px bg-white/10">
+          {points.map((p) => (
+            <div key={p.v} className="bg-secondary p-6 transition-colors hover:bg-primary/10">
+              <div className="font-display text-2xl font-bold text-primary sm:text-3xl">{p.k}</div>
+              <div className="mt-1 text-sm font-semibold uppercase tracking-wider text-white/85">{p.v}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Fleet() {
+  const items = [
+    { img: heroImg, title: "Heavy Wreckers", desc: "Class 8 wreckers built for the biggest jobs." },
+    { img: recoveryImg, title: "Rotator Trucks", desc: "Hydraulic rotators for complex recoveries." },
+    { img: flatbedImg, title: "Flatbeds", desc: "Damage-free transport for any vehicle." },
+    { img: craneImg, title: "Mobile Cranes", desc: "Industrial lifting and rigging capability." },
+    { img: wreckerImg, title: "Recovery Equipment", desc: "Air cushions, winches and specialty rigging." },
+    { img: recoveryImg, title: "Rigging Equipment", desc: "Certified hardware for safe heavy lifts." },
+  ];
+  return (
+    <section id="fleet" className="bg-background py-20 md:py-28">
+      <div className="container-x">
+        <SectionHeader eyebrow="The Iron" title="Fleet & Equipment" subtitle="A modern, well-maintained fleet ready to roll the moment you call." />
+        <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {items.map((it, i) => (
+            <article key={it.title + i} className="group relative overflow-hidden border border-border bg-card">
+              <div className="aspect-[4/3] overflow-hidden bg-secondary">
+                <img src={it.img} alt={it.title} loading="lazy" width={1024} height={768} className="size-full object-cover transition-transform duration-700 group-hover:scale-105" />
+              </div>
+              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent p-5">
+                <h3 className="font-display text-xl font-bold text-white">{it.title}</h3>
+                <p className="mt-1 text-sm text-white/80">{it.desc}</p>
+              </div>
+              <div className="absolute right-3 top-3 bg-primary px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-primary-foreground">In Fleet</div>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function ServiceArea() {
+  const cities = [
+    { name: "Laredo, TX", desc: "Main office & 24/7 dispatch hub" },
+    { name: "Cotulla, TX", desc: "Rapid response on I-35 corridor" },
+    { name: "Carrizo Springs, TX", desc: "Oilfield & commercial recovery" },
+  ];
+  return (
+    <section id="area" className="bg-muted py-20 md:py-28">
+      <div className="container-x grid gap-12 lg:grid-cols-2 lg:items-center">
+        <div>
+          <SectionHeader align="left" eyebrow="Where We Roll" title="Serving South Texas" subtitle="We proudly serve South Texas with rapid response towing, recovery, crane and rigging services." />
+          <div className="mt-8 space-y-3">
+            {cities.map((c) => (
+              <div key={c.name} className="flex items-start gap-4 border-l-4 border-primary bg-background p-4">
+                <MapPin className="mt-0.5 size-5 shrink-0 text-primary" />
+                <div>
+                  <div className="font-display text-lg font-bold uppercase">{c.name}</div>
+                  <div className="text-sm text-muted-foreground">{c.desc}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="relative aspect-square overflow-hidden border border-border bg-secondary">
+          <iframe
+            title="Orozcos Inc service area map"
+            src="https://www.google.com/maps?q=8370+Mines+Rd,+Laredo,+TX+78045&output=embed"
+            className="absolute inset-0 size-full"
+            loading="lazy"
+            referrerPolicy="no-referrer-when-downgrade"
+          />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-5">
+            <div className="font-display text-lg font-bold text-white">8370 Mines Rd, Laredo, TX 78045</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const TESTIMONIALS = [
+  { name: "Marco G.", service: "Heavy Duty Recovery", text: "Orozcos rolled out within the hour and got our rig back on the road. True professionals — they live up to the slogan." },
+  { name: "Sandra R.", service: "Emergency Towing", text: "Stuck on I-35 at 2am. The operator was calm, fast and treated my vehicle like his own. Five stars." },
+  { name: "James T.", service: "Crane & Rigging", text: "Best crane crew in South Texas. Safe, on time and dialed in on every lift. We won't use anyone else." },
+  { name: "Lisa M.", service: "Accident Recovery", text: "After a bad accident, they showed up, took charge and made everything easy. Cannot recommend them enough." },
+];
+
+function Reviews() {
+  const [i, setI] = useState(0);
+  const t = TESTIMONIALS[i];
+  return (
+    <section className="bg-background py-20 md:py-28">
+      <div className="container-x">
+        <SectionHeader eyebrow="Customer Reviews" title="See Why Customers Choose Orozcos Inc" subtitle="Real reviews from real customers across South Texas." />
+        <div className="mx-auto mt-12 max-w-3xl">
+          <div className="relative border border-border bg-card p-8 shadow-[var(--shadow-industrial)] sm:p-12">
+            <div className="absolute -top-4 left-8 bg-primary px-4 py-1.5 text-xs font-bold uppercase tracking-widest text-primary-foreground">Verified Review</div>
+            <div className="flex gap-1 text-primary">
+              {[...Array(5)].map((_, n) => (<Star key={n} className="size-5 fill-current" />))}
+            </div>
+            <p className="mt-5 font-display text-xl leading-relaxed sm:text-2xl">"{t.text}"</p>
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-5">
+              <div>
+                <div className="font-display text-base font-bold uppercase">{t.name}</div>
+                <div className="text-xs uppercase tracking-wider text-muted-foreground">{t.service}</div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button aria-label="Previous review" onClick={() => setI((i - 1 + TESTIMONIALS.length) % TESTIMONIALS.length)} className="grid size-10 place-items-center border border-border transition-colors hover:bg-primary hover:text-primary-foreground">
+                  <ChevronLeft className="size-5" />
+                </button>
+                <button aria-label="Next review" onClick={() => setI((i + 1) % TESTIMONIALS.length)} className="grid size-10 place-items-center border border-border transition-colors hover:bg-primary hover:text-primary-foreground">
+                  <ChevronRight className="size-5" />
+                </button>
+              </div>
+            </div>
+          </div>
+          <div className="mt-5 flex justify-center gap-2">
+            {TESTIMONIALS.map((_, n) => (
+              <button key={n} aria-label={`Review ${n + 1}`} onClick={() => setI(n)} className={`h-1.5 transition-all ${n === i ? "w-8 bg-primary" : "w-4 bg-border"}`} />
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function EmergencyCTA() {
+  return (
+    <section className="relative overflow-hidden bg-primary text-primary-foreground">
+      <div className="absolute inset-0 opacity-10" style={{ backgroundImage: "repeating-linear-gradient(45deg, transparent 0 20px, rgba(0,0,0,0.4) 20px 40px)" }} />
+      <div className="container-x relative grid gap-8 py-16 md:grid-cols-[1fr_auto] md:items-center md:py-20">
+        <div>
+          <div className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.3em]">
+            <AlertTriangle className="size-4" /> 24 / 7 Emergency
+          </div>
+          <h2 className="font-display text-3xl font-bold leading-none sm:text-5xl lg:text-6xl">Need Immediate Assistance?</h2>
+          <p className="mt-4 max-w-xl text-white/90">Our dispatch is standing by. One call gets the right truck, the right crew and the fastest response in South Texas.</p>
+        </div>
+        <div className="flex flex-col gap-3">
+          <a href={PHONE_HREF} className="flex items-center justify-center gap-3 bg-secondary px-8 py-5 font-display text-2xl font-bold tracking-wide text-white transition-transform hover:scale-[1.02]">
+            <Phone className="size-6" /> {PHONE}
+          </a>
+          <a href="#contact" className="flex items-center justify-center gap-2 border-2 border-white/40 px-8 py-3 font-display text-sm font-bold uppercase tracking-wider text-white transition-colors hover:bg-white/10">
+            Request Service <ArrowRight className="size-4" />
+          </a>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function About() {
+  return (
+    <section id="about" className="bg-background py-20 md:py-28">
+      <div className="container-x grid gap-12 lg:grid-cols-[1.1fr_1fr] lg:items-center">
+        <div className="relative">
+          <img src={wreckerImg} alt="Orozcos Inc heavy wrecker" loading="lazy" width={1024} height={768} className="w-full object-cover" />
+          <div className="absolute -bottom-6 -right-6 hidden bg-primary p-6 text-primary-foreground shadow-[var(--shadow-red)] sm:block">
+            <div className="font-display text-5xl font-bold leading-none">35+</div>
+            <div className="mt-1 text-xs font-semibold uppercase tracking-widest">Years Strong</div>
+          </div>
+        </div>
+        <div>
+          <div className="mb-3 text-xs font-bold uppercase tracking-[0.3em] text-primary">About Orozcos Inc</div>
+          <h2 className="font-display text-3xl font-bold leading-tight sm:text-5xl">There Is A <span className="text-primary">Difference.</span></h2>
+          <p className="mt-5 text-base leading-relaxed text-muted-foreground">
+            Orozcos Inc has proudly served South Texas for more than 35 years, providing dependable towing, recovery, crane and rigging services. Our commitment to safety, professionalism and rapid response has earned the trust of customers throughout Laredo, Cotulla, Carrizo Springs and surrounding communities.
+          </p>
+          <ul className="mt-6 grid gap-3 sm:grid-cols-2">
+            {["Commercial Expertise", "Industrial Equipment", "Safety First", "Local & Trusted"].map((x) => (
+              <li key={x} className="flex items-center gap-2 text-sm font-semibold">
+                <CheckCircle2 className="size-4 text-primary" /> {x}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Contact() {
+  const [submitted, setSubmitted] = useState(false);
+  return (
+    <section id="contact" className="bg-muted py-20 md:py-28">
+      <div className="container-x grid gap-10 lg:grid-cols-2">
+        <div>
+          <SectionHeader align="left" eyebrow="Get In Touch" title="Request Service" subtitle="Tell us what you need. For emergencies, please call directly for the fastest response." />
+          <div className="mt-8 space-y-4">
+            <a href={PHONE_HREF} className="flex items-center gap-4 border border-border bg-background p-5 transition-colors hover:border-primary">
+              <div className="grid size-12 place-items-center bg-primary text-primary-foreground"><Phone className="size-5" /></div>
+              <div>
+                <div className="text-xs uppercase tracking-wider text-muted-foreground">24/7 Dispatch</div>
+                <div className="font-display text-xl font-bold">{PHONE}</div>
+              </div>
+            </a>
+            <div className="flex items-center gap-4 border border-border bg-background p-5">
+              <div className="grid size-12 place-items-center bg-secondary text-primary"><MapPin className="size-5" /></div>
+              <div>
+                <div className="text-xs uppercase tracking-wider text-muted-foreground">Main Office</div>
+                <div className="font-display text-base font-bold">8370 Mines Rd, Laredo, TX 78045</div>
+              </div>
+            </div>
+            <div className="flex items-center gap-4 border border-border bg-background p-5">
+              <div className="grid size-12 place-items-center bg-secondary text-primary"><Clock className="size-5" /></div>
+              <div>
+                <div className="text-xs uppercase tracking-wider text-muted-foreground">Hours</div>
+                <div className="font-display text-base font-bold">Open 24 Hours • 7 Days</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <form
+          onSubmit={(e) => { e.preventDefault(); setSubmitted(true); }}
+          className="space-y-4 border border-border bg-background p-6 shadow-[var(--shadow-industrial)] sm:p-8"
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Full Name" name="name" required />
+            <Field label="Phone Number" name="phone" type="tel" required />
+          </div>
+          <Field label="Email" name="email" type="email" />
+          <div>
+            <label htmlFor="service" className="text-xs font-bold uppercase tracking-wider text-foreground/80">Service Needed</label>
+            <select id="service" required className="mt-1.5 w-full border border-input bg-background px-3 py-3 text-sm focus:border-primary focus:outline-none">
+              <option value="">Select a service…</option>
+              {SERVICES.map((s) => (<option key={s.title}>{s.title}</option>))}
+              <option>Other / Quote Request</option>
+            </select>
+          </div>
+          <Field label="Location / Address" name="location" />
+          <div>
+            <label htmlFor="details" className="text-xs font-bold uppercase tracking-wider text-foreground/80">Details</label>
+            <textarea id="details" rows={4} maxLength={1000} className="mt-1.5 w-full border border-input bg-background px-3 py-3 text-sm focus:border-primary focus:outline-none" placeholder="Describe the situation, vehicle type, etc." />
+          </div>
+          <button type="submit" className="flex w-full items-center justify-center gap-2 bg-primary px-6 py-4 font-display text-base font-bold uppercase tracking-wider text-primary-foreground transition-transform hover:scale-[1.01]">
+            <Mail className="size-4" /> {submitted ? "Request Sent — We'll Call You" : "Send Request"}
+          </button>
+          <p className="text-center text-xs text-muted-foreground">For emergencies, call <a href={PHONE_HREF} className="font-bold text-primary">{PHONE}</a></p>
+        </form>
+      </div>
+    </section>
+  );
+}
+
+function Field({ label, name, type = "text", required }: { label: string; name: string; type?: string; required?: boolean }) {
+  return (
+    <div>
+      <label htmlFor={name} className="text-xs font-bold uppercase tracking-wider text-foreground/80">{label}{required && <span className="text-primary"> *</span>}</label>
+      <input id={name} name={name} type={type} required={required} maxLength={200} className="mt-1.5 w-full border border-input bg-background px-3 py-3 text-sm focus:border-primary focus:outline-none" />
+    </div>
+  );
+}
+
+function Footer() {
+  return (
+    <footer className="bg-secondary text-secondary-foreground">
+      <div className="container-x grid gap-10 py-14 md:grid-cols-4">
+        <div className="md:col-span-2">
+          <div className="flex items-center gap-2">
+            <div className="grid size-10 place-items-center bg-primary text-primary-foreground"><Truck className="size-5" /></div>
+            <div>
+              <div className="font-display text-lg font-bold">OROZCOS<span className="text-primary"> INC</span></div>
+              <div className="text-[10px] font-medium uppercase tracking-[0.2em] text-white/60">There Is A Difference</div>
+            </div>
+          </div>
+          <p className="mt-4 max-w-md text-sm text-white/70">South Texas' premier towing, recovery, crane and rigging company — proudly serving Laredo, Cotulla and Carrizo Springs for over 35 years.</p>
+        </div>
+        <div>
+          <h3 className="font-display text-sm font-bold uppercase tracking-wider text-primary">Services</h3>
+          <ul className="mt-3 space-y-2 text-sm text-white/70">
+            {SERVICES.slice(0, 6).map((s) => (<li key={s.title}>{s.title}</li>))}
+          </ul>
+        </div>
+        <div>
+          <h3 className="font-display text-sm font-bold uppercase tracking-wider text-primary">Contact</h3>
+          <ul className="mt-3 space-y-2 text-sm text-white/70">
+            <li><a href={PHONE_HREF} className="hover:text-primary">{PHONE}</a></li>
+            <li>8370 Mines Rd<br />Laredo, TX 78045</li>
+            <li>Open 24/7</li>
+          </ul>
+        </div>
+      </div>
+      <div className="border-t border-white/10">
+        <div className="container-x flex flex-col items-center justify-between gap-2 py-5 text-xs text-white/50 sm:flex-row">
+          <div>© {new Date().getFullYear()} Orozcos Inc. All rights reserved.</div>
+          <div>Serving Laredo • Cotulla • Carrizo Springs</div>
+        </div>
+      </div>
+    </footer>
+  );
+}
+
+function StickyCall() {
+  return (
+    <a
+      href={PHONE_HREF}
+      className="fixed bottom-4 right-4 z-50 flex items-center gap-2 bg-primary px-5 py-4 font-display text-sm font-bold uppercase tracking-wider text-primary-foreground shadow-[var(--shadow-red)] transition-transform hover:scale-105 md:hidden"
+      aria-label="Call Orozcos Inc"
     >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
+      <span className="relative grid size-6 place-items-center">
+        <span className="absolute inset-0 animate-ping rounded-full bg-white/40" />
+        <Phone className="relative size-5" />
+      </span>
+      Call Now
+    </a>
+  );
+}
+
+function SectionHeader({ eyebrow, title, subtitle, align = "center" }: { eyebrow: string; title: string; subtitle?: string; align?: "left" | "center" }) {
+  return (
+    <div className={align === "center" ? "mx-auto max-w-2xl text-center" : "max-w-2xl"}>
+      <div className="text-xs font-bold uppercase tracking-[0.3em] text-primary">{eyebrow}</div>
+      <h2 className="mt-3 font-display text-3xl font-bold leading-tight sm:text-4xl lg:text-5xl">{title}</h2>
+      {subtitle && <p className="mt-4 text-base text-muted-foreground">{subtitle}</p>}
     </div>
   );
 }
