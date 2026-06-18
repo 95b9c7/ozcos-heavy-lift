@@ -21,6 +21,24 @@ import wreckerImg from "@/assets/fleet-wrecker.jpg";
 import craneImg from "@/assets/fleet-crane.jpg";
 import flatbedImg from "@/assets/fleet-flatbed.jpg";
 import recoveryImg from "@/assets/fleet-recovery.jpg";
+import logoImg from "@/assets/simple_logo.PNG";
+import globeLogoImg from "@/assets/globe-logo.png";
+
+function Logo({ className = "h-10 w-auto" }: { className?: string }) {
+  return <img src={logoImg} alt="Orozcos Inc" width={200} height={48} className={className} />;
+}
+
+function GlobeLogo({ className = "mx-auto w-full max-w-xs" }: { className?: string }) {
+  return (
+    <img
+      src={globeLogoImg}
+      alt="Laredo Orozco's Crane & Towing"
+      width={400}
+      height={500}
+      className={className}
+    />
+  );
+}
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -112,14 +130,8 @@ function Nav() {
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur">
       <div className="container-x flex items-center justify-between py-3">
-        <a href="#" className="flex items-center gap-2">
-          <div className="grid size-10 shrink-0 place-items-center bg-primary text-primary-foreground">
-            <Truck className="size-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="font-display text-lg font-bold leading-none tracking-wide">OROZCOS<span className="text-primary"> INC</span></div>
-            <div className="text-[10px] font-medium uppercase tracking-[0.2em] text-muted-foreground">There Is A Difference</div>
-          </div>
+        <a href="#" className="flex shrink-0 items-center">
+          <Logo />
         </a>
         <nav className="hidden items-center gap-7 lg:flex">
           {links.map((l) => (
@@ -445,8 +457,8 @@ function About() {
   return (
     <section id="about" className="bg-background py-20 md:py-28">
       <div className="container-x grid gap-12 lg:grid-cols-[1.1fr_1fr] lg:items-center">
-        <div className="relative">
-          <img src={wreckerImg} alt="Orozcos Inc heavy wrecker" loading="lazy" width={1024} height={768} className="w-full object-cover" />
+        <div className="relative flex items-center justify-center bg-muted p-8 sm:p-12">
+          <GlobeLogo className="w-full max-w-sm" />
           <div className="absolute -bottom-6 -right-6 hidden bg-primary p-6 text-primary-foreground shadow-[var(--shadow-red)] sm:block">
             <div className="font-display text-5xl font-bold leading-none">35+</div>
             <div className="mt-1 text-xs font-semibold uppercase tracking-widest">Years Strong</div>
@@ -548,13 +560,7 @@ function Footer() {
     <footer className="bg-secondary text-secondary-foreground">
       <div className="container-x grid gap-10 py-14 md:grid-cols-4">
         <div className="md:col-span-2">
-          <div className="flex items-center gap-2">
-            <div className="grid size-10 place-items-center bg-primary text-primary-foreground"><Truck className="size-5" /></div>
-            <div>
-              <div className="font-display text-lg font-bold">OROZCOS<span className="text-primary"> INC</span></div>
-              <div className="text-[10px] font-medium uppercase tracking-[0.2em] text-white/60">There Is A Difference</div>
-            </div>
-          </div>
+          <Logo className="h-12 w-auto" />
           <p className="mt-4 max-w-md text-sm text-white/70">South Texas' premier towing, recovery, crane and rigging company — proudly serving Laredo, Cotulla and Carrizo Springs for over 35 years.</p>
         </div>
         <div>

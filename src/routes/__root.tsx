@@ -86,8 +86,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:title", content: "Orozcos Inc | Towing, Recovery & Crane Services — Laredo, TX" },
       { name: "twitter:description", content: "South Texas' premier heavy duty towing, recovery, crane and rigging company. 35+ years serving Laredo, Cotulla & Carrizo Springs. 24/7 emergency — (956) 724-3549." },
-      { property: "og:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/3fecc87e-1c62-41a4-a833-d21a039378b3/id-preview-26b1e960--d5e43688-1ebe-4434-9206-570e241e7b94.lovable.app-1781808283463.png" },
-      { name: "twitter:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/3fecc87e-1c62-41a4-a833-d21a039378b3/id-preview-26b1e960--d5e43688-1ebe-4434-9206-570e241e7b94.lovable.app-1781808283463.png" },
+      { property: "og:image", content: "/globe-logo.png" },
+      { name: "twitter:image", content: "/globe-logo.png" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
