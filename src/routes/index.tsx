@@ -17,11 +17,13 @@ import {
   Mail,
   CheckCircle2,
 } from "lucide-react";
-import heroImg from "@/assets/hero-rotator.jpg";
-import wreckerImg from "@/assets/fleet-wrecker.jpg";
-import craneImg from "@/assets/fleet-crane.jpg";
-import flatbedImg from "@/assets/fleet-flatbed.jpg";
-import recoveryImg from "@/assets/fleet-recovery.jpg";
+import fleetHeroImg from "@/assets/orozcos_fleet.png";
+import flatbedImg from "@/assets/o_5.webp";
+import heavyWreckerImg from "@/assets/o_7.webp";
+import rotatorImg from "@/assets/o_4.webp";
+import craneRiggingImg from "@/assets/o_6.webp";
+import recoveryImg from "@/assets/o_3.webp";
+import riggingImg from "@/assets/o_8.webp";
 import logoImg from "@/assets/simple_logo.PNG";
 import globeLogoImg from "@/assets/globe-logo.png";
 
@@ -176,7 +178,7 @@ function Nav() {
 function Hero() {
   return (
     <section className="relative overflow-hidden bg-secondary text-secondary-foreground">
-      <img src={heroImg} alt="Heavy duty rotator tow truck recovering a semi" width={1920} height={1080} className="absolute inset-0 size-full object-cover opacity-50" />
+      <img src={fleetHeroImg} alt="Orozcos Inc fleet of heavy duty towing and recovery trucks" width={1920} height={1080} className="absolute inset-0 size-full object-cover opacity-50" />
       <div className="absolute inset-0" style={{ background: "var(--gradient-hero)" }} />
       <div className="absolute inset-x-0 top-0 h-1 bg-primary" />
       <div className="container-x relative grid gap-10 py-20 md:py-28 lg:py-36">
@@ -316,12 +318,12 @@ function WhyChoose() {
 
 function Fleet() {
   const items = [
-    { img: heroImg, title: "Heavy Wreckers", desc: "Class 8 wreckers built for the biggest jobs." },
-    { img: recoveryImg, title: "Rotator Trucks", desc: "Hydraulic rotators for complex recoveries." },
+    { img: heavyWreckerImg, title: "Heavy Wreckers", desc: "Class 8 wreckers built for the biggest jobs." },
+    { img: rotatorImg, title: "Rotator Trucks", desc: "Hydraulic rotators for complex recoveries." },
     { img: flatbedImg, title: "Flatbeds", desc: "Damage-free transport for any vehicle." },
-    { img: craneImg, title: "Mobile Cranes", desc: "Industrial lifting and rigging capability." },
-    { img: wreckerImg, title: "Recovery Equipment", desc: "Air cushions, winches and specialty rigging." },
-    { img: recoveryImg, title: "Rigging Equipment", desc: "Certified hardware for safe heavy lifts." },
+    { img: craneRiggingImg, title: "Mobile Cranes", desc: "Industrial lifting and rigging capability." },
+    { img: recoveryImg, title: "Recovery Equipment", desc: "Air cushions, winches and specialty rigging." },
+    { img: riggingImg, title: "Rigging Equipment", desc: "Certified hardware for safe heavy lifts." },
   ];
   return (
     <section id="fleet" className="bg-background py-20 md:py-28">
