@@ -1,6 +1,5 @@
 @import "tailwindcss" source(none);
 @source "../src";
-@import "tw-animate-css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -78,7 +77,11 @@
   --emergency-foreground: oklch(1 0 0);
 
   /* Gradients & shadows */
-  --gradient-hero: linear-gradient(135deg, oklch(0.12 0.005 0 / 0.85), oklch(0.555 0.224 25.5 / 0.55));
+  --gradient-hero: linear-gradient(
+    135deg,
+    oklch(0.12 0.005 0 / 0.85),
+    oklch(0.555 0.224 25.5 / 0.55)
+  );
   --gradient-red: linear-gradient(135deg, oklch(0.555 0.224 25.5), oklch(0.45 0.2 22));
   --gradient-steel: linear-gradient(180deg, oklch(0.22 0.005 0), oklch(0.14 0.005 0));
   --shadow-industrial: 0 20px 50px -20px oklch(0 0 0 / 0.5);
@@ -98,7 +101,10 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
   }
-  h1, h2, h3, h4 {
+  h1,
+  h2,
+  h3,
+  h4 {
     font-family: var(--font-display);
     letter-spacing: 0.01em;
     text-transform: uppercase;
