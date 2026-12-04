@@ -38,20 +38,47 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
   });
 }
 
+/**
+ * Gzip HTML/XML/text responses when the client accepts it. Railway's edge
+ * doesn't compress SSR responses; hashed static assets are already
+ * compressed by Nitro.
+ */
+function compress(request: Request, response: Response): Response {
+  const type = response.headers.get("content-type") ?? "";
+  if (
+    !response.body ||
+    response.headers.has("content-encoding") ||
+    !/^(text\/|application\/(xml|json))/.test(type) ||
+    !/\bgzip\b/.test(request.headers.get("accept-encoding") ?? "")
+  ) {
+    return response;
+  }
+  const headers = new Headers(response.headers);
+  headers.set("content-encoding", "gzip");
+  headers.append("vary", "Accept-Encoding");
+  headers.delete("content-length");
+  return new Response(response.body.pipeThrough(new CompressionStream("gzip")), {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 // Production only: the dev server (and Lovable's editor preview) needs
 // inline HMR scripts and websocket connections the CSP would block.
-const secure = (response: Response) =>
-  import.meta.env.PROD ? withSecurityHeaders(response) : response;
+const finalize = (request: Request, response: Response) =>
+  import.meta.env.PROD ? compress(request, withSecurityHeaders(response)) : response;
 
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
-      return secure(await normalizeCatastrophicSsrResponse(response));
+      return finalize(request, await normalizeCatastrophicSsrResponse(response));
     } catch (error) {
       console.error(error);
-      return secure(
+      return finalize(
+        request,
         new Response(renderErrorPage(), {
           status: 500,
           headers: { "content-type": "text/html; charset=utf-8" },

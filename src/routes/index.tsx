@@ -15,19 +15,28 @@ import {
   ChevronRight,
   CheckCircle2,
 } from "lucide-react";
-import fleetHeroImg from "@/assets/orozcos_fleet.png";
+import heroImg from "@/assets/hero-980.webp";
+import heroSmallImg from "@/assets/hero-640.webp";
 import flatbedImg from "@/assets/o_5.webp";
 import heavyWreckerImg from "@/assets/o_7.webp";
 import rotatorImg from "@/assets/o_4.webp";
 import craneRiggingImg from "@/assets/o_6.webp";
 import recoveryImg from "@/assets/o_3.webp";
 import riggingImg from "@/assets/o_8.webp";
-import logoImg from "@/assets/simple_logo.png";
+import logoImg from "@/assets/logo.webp";
 import globeLogoImg from "@/assets/globe-logo.webp";
-import { OG_IMAGE, SITE_URL, absoluteUrl } from "@/lib/site";
+import {
+  ALTERNATE_NAMES,
+  DEFAULT_DESCRIPTION,
+  OG_IMAGE,
+  SHORT_NAME,
+  SITE_NAME,
+  SITE_URL,
+  absoluteUrl,
+} from "@/lib/site";
 
 function Logo({ className = "h-10 w-auto" }: { className?: string }) {
-  return <img src={logoImg} alt="Orozcos Inc" width={200} height={48} className={className} />;
+  return <img src={logoImg} alt={SITE_NAME} width={480} height={109} className={className} />;
 }
 
 function GlobeLogo({
@@ -49,55 +58,72 @@ function GlobeLogo({
   );
 }
 
+// Title, description and social tags come from the defaults in __root.tsx.
 export const Route = createFileRoute("/")({
   head: () => ({
-    meta: [
-      { title: "Orozcos Inc | Heavy Towing, Recovery & Crane Services — Laredo, TX" },
-      {
-        name: "description",
-        content:
-          "Orozcos Inc — South Texas' premier heavy duty towing, recovery, crane & rigging company. 35+ years. Serving Laredo, Cotulla, Carrizo Springs. 24/7 — (956) 724-3549.",
-      },
-      {
-        name: "keywords",
-        content:
-          "towing Laredo TX, heavy duty towing Laredo, crane services Laredo, recovery services South Texas, winch outs Laredo, rollover recovery Texas",
-      },
-      { property: "og:title", content: "Orozcos Inc — There Is A Difference" },
-      {
-        property: "og:description",
-        content: "Heavy towing, recovery, crane & rigging. 35+ years in South Texas.",
-      },
-      { property: "og:url", content: absoluteUrl("/") },
-    ],
+    meta: [{ property: "og:url", content: absoluteUrl("/") }],
     links: [{ rel: "canonical", href: absoluteUrl("/") }],
-    scripts: [
-      {
-        type: "application/ld+json",
-        children: JSON.stringify({
-          "@context": "https://schema.org",
-          "@type": "LocalBusiness",
-          "@id": `${SITE_URL}/#business`,
-          name: "Orozcos Inc",
-          url: absoluteUrl("/"),
-          image: OG_IMAGE.url,
-          telephone: "+19567243549",
-          address: {
-            "@type": "PostalAddress",
-            streetAddress: "8370 Mines Rd",
-            addressLocality: "Laredo",
-            addressRegion: "TX",
-            postalCode: "78045",
-            addressCountry: "US",
-          },
-          areaServed: ["Laredo, TX", "Cotulla, TX", "Carrizo Springs, TX"],
-          openingHours: "Mo-Su 00:00-23:59",
-        }),
-      },
-    ],
+    scripts: [{ type: "application/ld+json", children: JSON.stringify(structuredData()) }],
   }),
   component: Home,
 });
+
+const MAP_URL = "https://www.google.com/maps?q=8370+Mines+Rd,+Laredo,+TX+78045";
+
+function structuredData() {
+  const businessId = `${SITE_URL}/#business`;
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "AutomotiveBusiness",
+        "@id": businessId,
+        name: SITE_NAME,
+        alternateName: ALTERNATE_NAMES,
+        description: DEFAULT_DESCRIPTION,
+        url: absoluteUrl("/"),
+        logo: absoluteUrl(globeLogoImg),
+        image: OG_IMAGE.url,
+        telephone: "+19567243549",
+        address: {
+          "@type": "PostalAddress",
+          streetAddress: "8370 Mines Rd",
+          addressLocality: "Laredo",
+          addressRegion: "TX",
+          postalCode: "78045",
+          addressCountry: "US",
+        },
+        hasMap: MAP_URL,
+        areaServed: ["Laredo", "Cotulla", "Carrizo Springs"].map((city) => ({
+          "@type": "City",
+          name: city,
+          containedInPlace: { "@type": "State", name: "Texas" },
+        })),
+        openingHoursSpecification: {
+          "@type": "OpeningHoursSpecification",
+          dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+          opens: "00:00",
+          closes: "23:59",
+        },
+        hasOfferCatalog: {
+          "@type": "OfferCatalog",
+          name: "Towing, Recovery & Crane Services",
+          itemListElement: SERVICES.map((service) => ({
+            "@type": "Offer",
+            itemOffered: { "@type": "Service", name: service.title, description: service.desc },
+          })),
+        },
+      },
+      {
+        "@type": "WebSite",
+        "@id": `${SITE_URL}/#website`,
+        url: absoluteUrl("/"),
+        name: SITE_NAME,
+        publisher: { "@id": businessId },
+      },
+    ],
+  };
+}
 
 const PHONE = "(956) 724-3549";
 const PHONE_HREF = "tel:+19567243549";
@@ -218,10 +244,13 @@ function Hero() {
   return (
     <section id="hero" className="relative overflow-hidden bg-secondary text-secondary-foreground">
       <img
-        src={fleetHeroImg}
-        alt="Orozcos Inc fleet of heavy duty towing and recovery trucks"
-        width={1920}
-        height={1080}
+        src={heroImg}
+        srcSet={`${heroSmallImg} 640w, ${heroImg} 980w`}
+        sizes="100vw"
+        alt={`${SITE_NAME} fleet of heavy duty towing and recovery trucks`}
+        width={980}
+        height={522}
+        fetchPriority="high"
         className="absolute inset-0 size-full object-cover opacity-50"
       />
       <div className="absolute inset-0" style={{ background: "var(--gradient-hero)" }} />
@@ -257,7 +286,7 @@ function Hero() {
         </div>
         <div className="hidden lg:block" aria-hidden="true">
           <GlobeLogo
-            loading="eager"
+            loading="lazy"
             className="hero-logo-intro w-72 drop-shadow-[0_16px_48px_rgba(0,0,0,0.55)] xl:w-80"
           />
         </div>
@@ -356,7 +385,7 @@ function Services() {
         <SectionHeader
           eyebrow="What We Do"
           title="Heavy Duty Services"
-          subtitle="From a single car tow to a full rotator recovery — Orozcos Inc handles it all with the equipment and crew to back it up."
+          subtitle={`From a single car tow to a full rotator recovery — ${SHORT_NAME} handles it all with the equipment and crew to back it up.`}
         />
         <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {SERVICES.map((s) => (
@@ -402,7 +431,7 @@ function WhyChoose() {
       <div className="container-x grid gap-12 py-20 md:py-28 lg:grid-cols-2 lg:items-center">
         <div>
           <div className="mb-4 text-xs font-bold uppercase tracking-[0.3em] text-primary">
-            Why Orozcos
+            Why {SHORT_NAME}
           </div>
           <h2 className="font-display text-3xl font-bold leading-tight text-white sm:text-5xl">
             Built On <span className="text-primary">Experience.</span>
@@ -482,8 +511,8 @@ function Fleet() {
                   src={it.img}
                   alt={it.title}
                   loading="lazy"
-                  width={1024}
-                  height={768}
+                  width={308}
+                  height={221}
                   className="size-full object-cover transition-transform duration-700 group-hover:scale-105"
                 />
               </div>
@@ -535,8 +564,8 @@ function ServiceArea() {
         </div>
         <div className="relative aspect-square overflow-hidden border border-border bg-secondary">
           <iframe
-            title="Orozcos Inc service area map"
-            src="https://www.google.com/maps?q=8370+Mines+Rd,+Laredo,+TX+78045&output=embed"
+            title={`${SITE_NAME} service area map`}
+            src={`${MAP_URL}&output=embed`}
             className="absolute inset-0 size-full"
             loading="lazy"
             referrerPolicy="no-referrer-when-downgrade"
@@ -586,11 +615,6 @@ const GOOGLE_REVIEWS = [
   },
   {
     rating: 5,
-    text: "Their wrecker says J & E Crane and Towing, which apparently is the same business. They were very helpful when my truck refused to start up again after I turned it off inside a Blue Beacon's wash bay. They even gave me a ride to a motel afterwards, because it was the middle of the night and my truck was his last tow job in his shift. He took the time to put the end of the drive shaft in a plastic bag so it wouldn't make a mess. Very friendly guy though.",
-    date: "January 2025",
-  },
-  {
-    rating: 5,
     text: "NIce tow trucks, the price was fair. DISPATCHER WAS PROBABLY THE MOST FRIENDLY person I have ever dealt with in Laredo. From time of call into their dispatch to end of tow 28 minutes. THANKS AGAIN!",
     date: "September 2019",
   },
@@ -614,7 +638,7 @@ function Reviews() {
       <div className="container-x">
         <SectionHeader
           eyebrow="Customer Reviews"
-          title="See Why Customers Choose Orozcos Inc"
+          title={`See Why Customers Choose ${SHORT_NAME}`}
           subtitle={`${GOOGLE_RATING} stars on Google · ${GOOGLE_REVIEW_COUNT}+ reviews from customers across South Texas.`}
         />
         <div className="mx-auto mt-12 max-w-3xl">
@@ -739,13 +763,13 @@ function About() {
         </div>
         <div>
           <div className="mb-3 text-xs font-bold uppercase tracking-[0.3em] text-primary">
-            About Orozcos Inc
+            About {SHORT_NAME}
           </div>
           <h2 className="font-display text-3xl font-bold leading-tight sm:text-5xl">
             There Is A <span className="text-primary">Difference.</span>
           </h2>
           <p className="mt-5 text-base leading-relaxed text-muted-foreground">
-            Orozcos Inc has proudly served South Texas for more than 35 years, providing dependable
+            {SITE_NAME} has proudly served South Texas for more than 35 years, providing dependable
             towing, recovery, crane and rigging services. Our commitment to safety, professionalism
             and rapid response has earned the trust of customers throughout Laredo, Cotulla, Carrizo
             Springs and surrounding communities.
@@ -862,7 +886,9 @@ function Footer() {
       </div>
       <div className="border-t border-white/10">
         <div className="container-x flex flex-col items-center justify-between gap-2 py-5 text-xs text-white/50 sm:flex-row">
-          <div>© {new Date().getFullYear()} Orozcos Inc. All rights reserved.</div>
+          <div>
+            © {new Date().getFullYear()} {SITE_NAME}. All rights reserved.
+          </div>
           <div>Serving Laredo • Cotulla • Carrizo Springs</div>
         </div>
       </div>
@@ -876,7 +902,7 @@ function StickyCall() {
       id="sticky-call"
       href={PHONE_HREF}
       className="fixed bottom-4 right-4 z-50 flex items-center gap-2 bg-primary px-5 py-4 font-display text-sm font-bold uppercase tracking-wider text-primary-foreground shadow-[var(--shadow-red)] transition-transform hover:scale-105 md:hidden"
-      aria-label="Call Orozcos Inc"
+      aria-label={`Call ${SITE_NAME}`}
     >
       <span className="relative grid size-6 place-items-center">
         <span className="absolute inset-0 animate-ping rounded-full bg-white/40" />

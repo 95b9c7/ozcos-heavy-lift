@@ -12,7 +12,7 @@ test.describe("homepage", () => {
 
     const response = await page.goto("/");
     expect(response?.status()).toBe(200);
-    await expect(page).toHaveTitle(/Orozcos Inc/);
+    await expect(page).toHaveTitle(/^Orozco's Crane Towing & Recovery/);
     await expect(page.locator("h1")).toHaveCount(1);
     await expect(page.locator("h1")).toContainText("Crane & Towing");
     for (const id of ["services", "fleet", "area", "about", "contact"]) {
@@ -54,7 +54,35 @@ test.describe("homepage", () => {
     const ogUrl = await page.locator('meta[property="og:url"]').getAttribute("content");
     for (const url of [canonical, ogImage, ogUrl]) expect(url).toMatch(/^https:\/\//);
     const jsonLd = await page.locator('script[type="application/ld+json"]').textContent();
-    expect(JSON.parse(jsonLd ?? "{}")).toMatchObject({ telephone: "+19567243549" });
+    const graph = JSON.parse(jsonLd ?? "{}")["@graph"] as Record<string, unknown>[];
+    const business = graph.find((node) => node["@type"] === "AutomotiveBusiness");
+    expect(business).toMatchObject({
+      name: "Orozco's Crane Towing & Recovery",
+      telephone: "+19567243549",
+      address: { streetAddress: "8370 Mines Rd", postalCode: "78045" },
+    });
+    expect(
+      (business?.hasOfferCatalog as { itemListElement: unknown[] }).itemListElement,
+    ).toHaveLength(8);
+  });
+
+  test("assets are self-hosted and optimized", async ({ page }) => {
+    const external: string[] = [];
+    page.on("request", (r) => {
+      const url = new URL(r.url());
+      if (url.hostname !== "localhost" && !/google\.com$/.test(url.hostname)) {
+        external.push(url.href);
+      }
+    });
+    await page.goto("/");
+    await page.evaluate(() => document.fonts.ready);
+    // Only the Google Maps embed may load from another origin.
+    expect(external).toEqual([]);
+    expect(await page.evaluate(() => document.fonts.check("700 16px 'Oswald Variable'"))).toBe(
+      true,
+    );
+    const heroSrc = await page.locator("#hero img").first().getAttribute("src");
+    expect(heroSrc).toMatch(/\.webp$/);
   });
 });
 
@@ -92,6 +120,14 @@ test.describe("server", () => {
     expect(sitemap.status()).toBe(200);
     expect(sitemap.headers()["content-type"]).toContain("xml");
     expect(await sitemap.text()).toContain("<loc>https://");
+  });
+
+  test("favicon and HTML compression", async ({ request }) => {
+    expect((await request.get("/favicon.ico")).status()).toBe(200);
+    expect((await request.get("/apple-touch-icon.png")).status()).toBe(200);
+    const res = await request.get("/", { headers: { "accept-encoding": "gzip" } });
+    expect(res.headers()["content-encoding"]).toBe("gzip");
+    expect(await res.text()).toContain("<h1");
   });
 
   test("unknown pages return 404", async ({ request }) => {

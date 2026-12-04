@@ -10,7 +10,9 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
-import { OG_IMAGE, SITE_NAME } from "../lib/site";
+import interFont from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url";
+import oswaldFont from "@fontsource-variable/oswald/files/oswald-latin-wght-normal.woff2?url";
+import { DEFAULT_DESCRIPTION, DEFAULT_TITLE, OG_IMAGE, SITE_NAME } from "../lib/site";
 import { analyticsHeadScripts, installCallTracking } from "../lib/analytics";
 
 function NotFoundComponent() {
@@ -75,35 +77,17 @@ export const Route = createRootRoute({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Orozcos Inc | Towing, Recovery & Crane Services — Laredo, TX" },
-      {
-        name: "description",
-        content:
-          "South Texas' premier heavy duty towing, recovery, crane and rigging company. 35+ years serving Laredo, Cotulla & Carrizo Springs. 24/7 emergency — (956) 724-3549.",
-      },
-      { name: "author", content: "Orozcos Inc" },
-      {
-        property: "og:title",
-        content: "Orozcos Inc | Towing, Recovery & Crane Services — Laredo, TX",
-      },
-      {
-        property: "og:description",
-        content:
-          "South Texas' premier heavy duty towing, recovery, crane and rigging company. 35+ years serving Laredo, Cotulla & Carrizo Springs. 24/7 emergency — (956) 724-3549.",
-      },
+      { title: DEFAULT_TITLE },
+      { name: "description", content: DEFAULT_DESCRIPTION },
+      { name: "author", content: SITE_NAME },
+      { property: "og:title", content: DEFAULT_TITLE },
+      { property: "og:description", content: DEFAULT_DESCRIPTION },
       { property: "og:type", content: "website" },
       { property: "og:site_name", content: SITE_NAME },
       { property: "og:locale", content: "en_US" },
       { name: "twitter:card", content: "summary_large_image" },
-      {
-        name: "twitter:title",
-        content: "Orozcos Inc | Towing, Recovery & Crane Services — Laredo, TX",
-      },
-      {
-        name: "twitter:description",
-        content:
-          "South Texas' premier heavy duty towing, recovery, crane and rigging company. 35+ years serving Laredo, Cotulla & Carrizo Springs. 24/7 emergency — (956) 724-3549.",
-      },
+      { name: "twitter:title", content: DEFAULT_TITLE },
+      { name: "twitter:description", content: DEFAULT_DESCRIPTION },
       { property: "og:image", content: OG_IMAGE.url },
       { property: "og:image:width", content: String(OG_IMAGE.width) },
       { property: "og:image:height", content: String(OG_IMAGE.height) },
@@ -112,15 +96,19 @@ export const Route = createRootRoute({
       { name: "twitter:image:alt", content: OG_IMAGE.alt },
     ],
     links: [
-      { rel: "icon", type: "image/png", href: "/globe-logo.png" },
-      { rel: "apple-touch-icon", href: "/globe-logo.png" },
-      { rel: "stylesheet", href: appCss },
-      { rel: "preconnect", href: "https://fonts.googleapis.com" },
-      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
+      { rel: "icon", href: "/favicon.ico", sizes: "48x48" },
+      { rel: "icon", type: "image/png", href: "/favicon-32.png", sizes: "32x32" },
+      { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
+      // Self-hosted fonts: preload the Latin files used above the fold.
+      { rel: "preload", href: interFont, as: "font", type: "font/woff2", crossOrigin: "anonymous" },
       {
-        rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap",
+        rel: "preload",
+        href: oswaldFont,
+        as: "font",
+        type: "font/woff2",
+        crossOrigin: "anonymous",
       },
+      { rel: "stylesheet", href: appCss },
     ],
     scripts: analyticsHeadScripts(),
   }),

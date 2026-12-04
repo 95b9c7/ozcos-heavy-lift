@@ -31,8 +31,8 @@ const CSP_DIRECTIVES: Record<string, string[]> = {
   // 'unsafe-inline' is required by TanStack Start's inline hydration
   // scripts, the JSON-LD block and the GA4 bootstrap snippet.
   "script-src": ["'self'", "'unsafe-inline'", ...GA_SCRIPT],
-  "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
-  "font-src": ["'self'", "https://fonts.gstatic.com"],
+  "style-src": ["'self'", "'unsafe-inline'"],
+  "font-src": ["'self'"],
   "img-src": ["'self'", "data:", "blob:", ...GA_IMG],
   "connect-src": ["'self'", ...GA_CONNECT],
   // Google Maps embed in the Service Area section.

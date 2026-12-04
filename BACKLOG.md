@@ -21,14 +21,18 @@ Deferred items from the December 2026 site audit. Phases 1–2 are done.
 - **Stricter CSP:** replace `'unsafe-inline'` in `script-src` with
   per-request nonces (see `src/lib/security-headers.ts`).
 - **Unused images** in `src/assets` (`o_1`, `o_2`, `fleet-*.jpg`,
-  `hero-rotator.jpg`): use them in Phase 3 or delete them.
+  `hero-rotator.jpg`): use them or delete them.
 
 ## Next phases (see the audit report)
 
-- **Phase 3, SEO and performance:** image compression and higher-res
-  photos, self-hosted fonts, a consistent business name, richer
-  structured data, service and city pages.
+- **Phase 3, SEO and performance:** done, except the service and city
+  pages, which are deferred for now. The source images for the hero, logo
+  and favicon (`orozcos_fleet.png`, `simple_logo.png`, `globe-logo.png`)
+  stay in `src/assets` as masters for re-exporting. The fleet photos are
+  only 308 px wide; replace them with higher-resolution originals when
+  available.
 - **Phase 4, UX and accessibility:** contrast, carousel target size,
   skip link, focus rings, mobile call bar, directions link, trust signals.
 - **Phase 5, growth:** Spanish site, fleet/commercial accounts, live
-  Google reviews, FAQ and project gallery.
+  Google reviews, FAQ and project gallery. Service and city pages too, if
+  wanted later.
