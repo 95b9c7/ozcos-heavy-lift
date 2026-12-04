@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Phone,
   Truck,
@@ -14,6 +14,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CheckCircle2,
+  Navigation,
 } from "lucide-react";
 import heroImg from "@/assets/hero-980.webp";
 import heroSmallImg from "@/assets/hero-640.webp";
@@ -68,7 +69,10 @@ export const Route = createFileRoute("/")({
   component: Home,
 });
 
+const ADDRESS = "8370 Mines Rd, Laredo, TX 78045";
 const MAP_URL = "https://www.google.com/maps?q=8370+Mines+Rd,+Laredo,+TX+78045";
+const DIRECTIONS_URL =
+  "https://www.google.com/maps/dir/?api=1&destination=8370+Mines+Rd%2C+Laredo%2C+TX+78045";
 
 function structuredData() {
   const businessId = `${SITE_URL}/#business`;
@@ -131,9 +135,15 @@ const PHONE_HREF = "tel:+19567243549";
 function Home() {
   return (
     <div className="min-h-screen bg-background text-foreground">
+      <a
+        href="#main"
+        className="sr-only z-[60] bg-primary px-4 py-3 font-semibold text-primary-foreground focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+      >
+        Skip to main content
+      </a>
       <TopBar />
       <Nav />
-      <main>
+      <main id="main" tabIndex={-1} className="outline-none">
         <Hero />
         <TrustBar />
         <Services />
@@ -146,14 +156,18 @@ function Home() {
         <Contact />
       </main>
       <Footer />
-      <StickyCall />
+      <MobileCallBar />
     </div>
   );
 }
 
 function TopBar() {
   return (
-    <div className="hidden bg-secondary text-secondary-foreground md:block">
+    <div
+      role="region"
+      aria-label="Dispatch information"
+      className="hidden bg-secondary text-secondary-foreground md:block"
+    >
       <div className="container-x flex items-center justify-between py-2 text-xs">
         <div className="flex items-center gap-6">
           <span className="flex items-center gap-1.5">
@@ -176,6 +190,21 @@ function TopBar() {
 
 function Nav() {
   const [open, setOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+
+  // Escape closes the mobile menu and returns focus to its button.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        menuButton.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
+
   const links = [
     { href: "#services", label: "Services" },
     { href: "#fleet", label: "Fleet" },
@@ -186,10 +215,10 @@ function Nav() {
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur">
       <div className="container-x flex items-center justify-between py-3">
-        <a href="#" className="flex shrink-0 items-center">
+        <a href="/" aria-label={`${SITE_NAME} home`} className="flex shrink-0 items-center">
           <Logo />
         </a>
-        <nav className="hidden items-center gap-7 lg:flex">
+        <nav aria-label="Main" className="hidden items-center gap-7 lg:flex">
           {links.map((l) => (
             <a
               key={l.href}
@@ -208,7 +237,10 @@ function Nav() {
             <Phone className="size-4" /> Call Now
           </a>
           <button
+            ref={menuButton}
             aria-label="Menu"
+            aria-expanded={open}
+            aria-controls="mobile-menu"
             onClick={() => setOpen(!open)}
             className="grid size-10 place-items-center bg-secondary text-secondary-foreground lg:hidden"
           >
@@ -221,7 +253,11 @@ function Nav() {
         </div>
       </div>
       {open && (
-        <nav className="border-t border-border bg-background lg:hidden">
+        <nav
+          id="mobile-menu"
+          aria-label="Mobile"
+          className="border-t border-border bg-background lg:hidden"
+        >
           <div className="container-x flex flex-col py-2">
             {links.map((l) => (
               <a
@@ -258,8 +294,8 @@ function Hero() {
       <div className="container-x relative grid gap-10 py-20 md:py-28 lg:grid-cols-[1fr_auto] lg:items-center lg:py-36">
         <div className="max-w-3xl">
           <div className="mb-5 inline-flex items-center gap-2 border border-primary/60 bg-primary/10 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-white">
-            <span className="size-2 animate-pulse rounded-full bg-primary" /> 35+ Years • South
-            Texas
+            <span className="size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />{" "}
+            35+ Years • South Texas
           </div>
           <h1 className="font-display text-4xl font-bold leading-[0.95] text-white sm:text-6xl lg:text-7xl">
             South Texas' Premier <span className="text-primary">Crane & Towing</span> Company
@@ -401,7 +437,7 @@ function Services() {
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{s.desc}</p>
               <a
                 href={PHONE_HREF}
-                className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-primary"
+                className="mt-2 inline-flex min-h-11 items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-primary"
               >
                 Call Now <ArrowRight className="size-3.5" />
               </a>
@@ -430,7 +466,7 @@ function WhyChoose() {
       <div className="absolute inset-x-0 top-0 h-1 bg-primary" />
       <div className="container-x grid gap-12 py-20 md:py-28 lg:grid-cols-2 lg:items-center">
         <div>
-          <div className="mb-4 text-xs font-bold uppercase tracking-[0.3em] text-primary">
+          <div className="mb-4 text-xs font-bold uppercase tracking-[0.3em] text-primary-on-dark">
             Why {SHORT_NAME}
           </div>
           <h2 className="font-display text-3xl font-bold leading-tight text-white sm:text-5xl">
@@ -469,27 +505,37 @@ function Fleet() {
       img: heavyWreckerImg,
       title: "Heavy Wreckers",
       desc: "Class 8 wreckers built for the biggest jobs.",
+      alt: "Orozco's heavy wrecker parked on a highway shoulder behind safety cones",
     },
     {
       img: rotatorImg,
       title: "Rotator Trucks",
       desc: "Hydraulic rotators for complex recoveries.",
+      alt: "Orozco's rotator lifting an overturned dump truck back onto its wheels",
     },
-    { img: flatbedImg, title: "Flatbeds", desc: "Damage-free transport for any vehicle." },
+    {
+      img: flatbedImg,
+      title: "Flatbeds",
+      desc: "Damage-free transport for any vehicle.",
+      alt: "Orozco's boom truck and trailer clearing burned wreckage from a roadway",
+    },
     {
       img: craneRiggingImg,
       title: "Mobile Cranes",
       desc: "Industrial lifting and rigging capability.",
+      alt: "Orozco's crane lifting a motor grader onto a trailer while crew members guide the load",
     },
     {
       img: recoveryImg,
       title: "Recovery Equipment",
       desc: "Air cushions, winches and specialty rigging.",
+      alt: "Two Orozco's wreckers recovering overturned construction equipment",
     },
     {
       img: riggingImg,
       title: "Rigging Equipment",
       desc: "Certified hardware for safe heavy lifts.",
+      alt: "Rigging chains lifting a damaged truck chassis beside an Orozco's wrecker",
     },
   ];
   return (
@@ -509,7 +555,7 @@ function Fleet() {
               <div className="aspect-[4/3] overflow-hidden bg-secondary">
                 <img
                   src={it.img}
-                  alt={it.title}
+                  alt={it.alt}
                   loading="lazy"
                   width={308}
                   height={221}
@@ -520,7 +566,7 @@ function Fleet() {
                 <h3 className="font-display text-xl font-bold text-white">{it.title}</h3>
                 <p className="mt-1 text-sm text-white/80">{it.desc}</p>
               </div>
-              <div className="absolute right-3 top-3 bg-primary px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-primary-foreground">
+              <div className="absolute right-3 top-3 bg-primary px-2.5 py-1 text-xs font-bold uppercase tracking-wider text-primary-foreground">
                 In Fleet
               </div>
             </article>
@@ -570,10 +616,17 @@ function ServiceArea() {
             loading="lazy"
             referrerPolicy="no-referrer-when-downgrade"
           />
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-5">
-            <div className="font-display text-lg font-bold text-white">
-              8370 Mines Rd, Laredo, TX 78045
-            </div>
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-3 bg-gradient-to-t from-black/80 to-transparent p-5">
+            <div className="font-display text-lg font-bold text-white">{ADDRESS}</div>
+            <a
+              href={DIRECTIONS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="pointer-events-auto inline-flex items-center gap-2 bg-primary px-4 py-2.5 font-display text-sm font-bold uppercase tracking-wider text-primary-foreground"
+            >
+              <Navigation className="size-4" /> Get Directions
+              <span className="sr-only">(opens Google Maps)</span>
+            </a>
           </div>
         </div>
       </div>
@@ -646,7 +699,7 @@ function Reviews() {
             <div className="absolute -top-4 left-8 bg-primary px-4 py-1.5 text-xs font-bold uppercase tracking-widest text-primary-foreground">
               Google Review
             </div>
-            <div className="flex gap-1 text-primary">
+            <div className="flex gap-1 text-primary" aria-hidden="true">
               {[1, 2, 3, 4, 5].map((star) => (
                 <Star
                   key={star}
@@ -654,7 +707,13 @@ function Reviews() {
                 />
               ))}
             </div>
-            <p className="mt-5 text-base leading-relaxed text-foreground sm:text-lg">
+            <p
+              aria-live="polite"
+              className="mt-5 text-base leading-relaxed text-foreground sm:text-lg"
+            >
+              <span className="sr-only">
+                Review {i + 1} of {GOOGLE_REVIEWS.length}, {review.rating} out of 5 stars:{" "}
+              </span>
               "{review.text}"
             </p>
             <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-5">
@@ -682,14 +741,19 @@ function Reviews() {
               </div>
             </div>
           </div>
-          <div className="mt-5 flex justify-center gap-2">
+          <div className="mt-3 flex justify-center" role="group" aria-label="Choose a review">
             {GOOGLE_REVIEWS.map((_, n) => (
               <button
                 key={n}
                 aria-label={`Review ${n + 1}`}
+                aria-current={n === i ? "true" : undefined}
                 onClick={() => setI(n)}
-                className={`h-1.5 transition-all ${n === i ? "w-8 bg-primary" : "w-4 bg-border"}`}
-              />
+                className="grid h-11 min-w-8 place-items-center px-1"
+              >
+                <span
+                  className={`block h-1.5 transition-all motion-reduce:transition-none ${n === i ? "w-8 bg-primary" : "w-4 bg-border"}`}
+                />
+              </button>
             ))}
           </div>
           <p className="mt-8 text-center">
@@ -754,13 +818,6 @@ function About() {
   return (
     <section id="about" className="bg-background py-20 md:py-28">
       <div className="container-x grid gap-12 lg:grid-cols-[1.1fr_1fr] lg:items-center">
-        <div className="relative flex items-center justify-center bg-muted p-8 sm:p-12">
-          <GlobeLogo loading="lazy" className="w-full max-w-sm" />
-          <div className="absolute -bottom-6 -right-6 hidden bg-primary p-6 text-primary-foreground shadow-[var(--shadow-red)] sm:block">
-            <div className="font-display text-5xl font-bold leading-none">35+</div>
-            <div className="mt-1 text-xs font-semibold uppercase tracking-widest">Years Strong</div>
-          </div>
-        </div>
         <div>
           <div className="mb-3 text-xs font-bold uppercase tracking-[0.3em] text-primary">
             About {SHORT_NAME}
@@ -786,6 +843,13 @@ function About() {
               </li>
             ))}
           </ul>
+        </div>
+        <div className="relative flex items-center justify-center bg-muted p-8 sm:p-12 lg:order-first">
+          <GlobeLogo loading="lazy" className="w-full max-w-sm" />
+          <div className="absolute -bottom-6 -right-6 hidden bg-primary p-6 text-primary-foreground shadow-[var(--shadow-red)] sm:block">
+            <div className="font-display text-5xl font-bold leading-none">35+</div>
+            <div className="mt-1 text-xs font-semibold uppercase tracking-widest">Years Strong</div>
+          </div>
         </div>
       </div>
     </section>
@@ -816,7 +880,12 @@ function Contact() {
               <div className="font-display text-xl font-bold">{PHONE}</div>
             </div>
           </a>
-          <div className="flex items-center gap-4 border border-border bg-background p-5">
+          <a
+            href={DIRECTIONS_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-4 border border-border bg-background p-5 transition-colors hover:border-primary"
+          >
             <div className="grid size-12 shrink-0 place-items-center bg-secondary text-primary">
               <MapPin className="size-5" />
             </div>
@@ -824,11 +893,13 @@ function Contact() {
               <div className="text-xs uppercase tracking-wider text-muted-foreground">
                 Main Office
               </div>
-              <div className="font-display text-base font-bold">
-                8370 Mines Rd, Laredo, TX 78045
+              <div className="font-display text-base font-bold">{ADDRESS}</div>
+              <div className="mt-1 inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-primary">
+                Get Directions <ArrowRight className="size-3.5" />
+                <span className="sr-only">(opens Google Maps)</span>
               </div>
             </div>
-          </div>
+          </a>
           <div className="flex items-center gap-4 border border-border bg-background p-5">
             <div className="grid size-12 shrink-0 place-items-center bg-secondary text-primary">
               <Clock className="size-5" />
@@ -846,7 +917,7 @@ function Contact() {
 
 function Footer() {
   return (
-    <footer className="bg-secondary text-secondary-foreground">
+    <footer className="bg-secondary pb-[calc(4rem+env(safe-area-inset-bottom))] text-secondary-foreground md:pb-0">
       <div className="container-x grid gap-10 py-14 md:grid-cols-4">
         <div className="md:col-span-2">
           <Logo className="h-12 w-auto" />
@@ -856,29 +927,41 @@ function Footer() {
           </p>
         </div>
         <div>
-          <h3 className="font-display text-sm font-bold uppercase tracking-wider text-primary">
+          <h3 className="font-display text-sm font-bold uppercase tracking-wider text-primary-on-dark">
             Services
           </h3>
           <ul className="mt-3 space-y-2 text-sm text-white/70">
             {SERVICES.slice(0, 6).map((s) => (
-              <li key={s.title}>{s.title}</li>
+              <li key={s.title}>
+                <a href="#services" className="hover:text-primary-on-dark">
+                  {s.title}
+                </a>
+              </li>
             ))}
           </ul>
         </div>
         <div>
-          <h3 className="font-display text-sm font-bold uppercase tracking-wider text-primary">
+          <h3 className="font-display text-sm font-bold uppercase tracking-wider text-primary-on-dark">
             Contact
           </h3>
           <ul className="mt-3 space-y-2 text-sm text-white/70">
             <li>
-              <a href={PHONE_HREF} className="hover:text-primary">
+              <a href={PHONE_HREF} className="hover:text-primary-on-dark">
                 {PHONE}
               </a>
             </li>
             <li>
-              8370 Mines Rd
-              <br />
-              Laredo, TX 78045
+              <a
+                href={DIRECTIONS_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-primary-on-dark"
+              >
+                8370 Mines Rd
+                <br />
+                Laredo, TX 78045
+                <span className="sr-only"> (directions, opens Google Maps)</span>
+              </a>
             </li>
             <li>Open 24/7</li>
           </ul>
@@ -896,20 +979,31 @@ function Footer() {
   );
 }
 
-function StickyCall() {
+/** Mobile-only bottom bar: one-tap call plus directions. */
+function MobileCallBar() {
   return (
-    <a
-      id="sticky-call"
-      href={PHONE_HREF}
-      className="fixed bottom-4 right-4 z-50 flex items-center gap-2 bg-primary px-5 py-4 font-display text-sm font-bold uppercase tracking-wider text-primary-foreground shadow-[var(--shadow-red)] transition-transform hover:scale-105 md:hidden"
-      aria-label={`Call ${SITE_NAME}`}
+    <div
+      role="region"
+      aria-label="Quick contact"
+      className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-[1fr_auto] gap-px border-t border-black/20 bg-secondary pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_24px_-8px_rgba(0,0,0,0.35)] md:hidden"
     >
-      <span className="relative grid size-6 place-items-center">
-        <span className="absolute inset-0 animate-ping rounded-full bg-white/40" />
-        <Phone className="relative size-5" />
-      </span>
-      Call Now
-    </a>
+      <a
+        id="sticky-call"
+        href={PHONE_HREF}
+        className="flex h-16 items-center justify-center gap-2.5 bg-primary px-4 font-display text-lg font-bold uppercase tracking-wider text-primary-foreground"
+      >
+        <Phone className="size-5" /> Call {PHONE}
+      </a>
+      <a
+        href={DIRECTIONS_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="flex h-16 flex-col items-center justify-center gap-0.5 bg-secondary px-5 text-[11px] font-bold uppercase tracking-wider text-white"
+      >
+        <Navigation className="size-5" /> Directions
+        <span className="sr-only">(opens Google Maps)</span>
+      </a>
+    </div>
   );
 }
 

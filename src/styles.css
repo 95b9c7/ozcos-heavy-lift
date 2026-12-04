@@ -19,6 +19,7 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-on-dark: var(--primary-on-dark);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -54,6 +55,8 @@
   /* Primary = Orozcos Red #C8102E */
   --primary: oklch(0.555 0.224 25.5);
   --primary-foreground: oklch(1 0 0);
+  /* Lighter brand red for small text on dark backgrounds (>= 4.5:1, WCAG AA) */
+  --primary-on-dark: #ff4d5a;
 
   /* Secondary = Black #111 */
   --secondary: oklch(0.18 0.005 0);
@@ -96,6 +99,17 @@
   }
   html {
     scroll-behavior: smooth;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+  /* Two-tone keyboard focus ring: visible on light, dark and red backgrounds. */
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 3px solid #111;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px #fff;
   }
   body {
     background-color: var(--color-background);

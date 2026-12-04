@@ -31,8 +31,17 @@ Deferred items from the December 2026 site audit. Phases 1–2 are done.
   stay in `src/assets` as masters for re-exporting. The fleet photos are
   only 308 px wide; replace them with higher-resolution originals when
   available.
-- **Phase 4, UX and accessibility:** contrast, carousel target size,
-  skip link, focus rings, mobile call bar, directions link, trust signals.
+- **Phase 4, UX and accessibility:** done. Still open:
+  - **Trust signals** (needs client info): TDLR tow company license number,
+    USDOT/MC numbers, insurance coverage, equipment capacities (for
+    example "75-ton rotator"), certifications (WreckMaster/TRAA), year
+    founded.
+  - **Email address and social links** (Facebook, Google profile) for the
+    footer and the schema `sameAs`.
+  - **Fleet photo captions:** the "Flatbeds" card shows a boom truck and
+    trailer, not a flatbed. Swap the photo or rename the card.
+  - **Manual testing:** a screen-reader pass (VoiceOver/NVDA) and real
+    iOS Safari / Android Chrome devices.
 - **Phase 5, growth:** Spanish site, fleet/commercial accounts, live
   Google reviews, FAQ and project gallery. Service and city pages too, if
   wanted later.
