@@ -6,11 +6,12 @@ import {
   useRouter,
   HeadContent,
   Scripts,
+  type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
-import { SPLASH_BOOT_SCRIPT, SPLASH_CRITICAL_CSS } from "../lib/splash";
+import { OG_IMAGE, SITE_NAME } from "../lib/site";
 
 function NotFoundComponent() {
   return (
@@ -34,7 +35,7 @@ function NotFoundComponent() {
   );
 }
 
-function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
+function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
 
@@ -80,11 +81,17 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { property: "og:title", content: "Orozcos Inc | Towing, Recovery & Crane Services — Laredo, TX" },
       { property: "og:description", content: "South Texas' premier heavy duty towing, recovery, crane and rigging company. 35+ years serving Laredo, Cotulla & Carrizo Springs. 24/7 emergency — (956) 724-3549." },
       { property: "og:type", content: "website" },
+      { property: "og:site_name", content: SITE_NAME },
+      { property: "og:locale", content: "en_US" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:title", content: "Orozcos Inc | Towing, Recovery & Crane Services — Laredo, TX" },
       { name: "twitter:description", content: "South Texas' premier heavy duty towing, recovery, crane and rigging company. 35+ years serving Laredo, Cotulla & Carrizo Springs. 24/7 emergency — (956) 724-3549." },
-      { property: "og:image", content: "/globe-logo.png" },
-      { name: "twitter:image", content: "/globe-logo.png" },
+      { property: "og:image", content: OG_IMAGE.url },
+      { property: "og:image:width", content: String(OG_IMAGE.width) },
+      { property: "og:image:height", content: String(OG_IMAGE.height) },
+      { property: "og:image:alt", content: OG_IMAGE.alt },
+      { name: "twitter:image", content: OG_IMAGE.url },
+      { name: "twitter:image:alt", content: OG_IMAGE.alt },
     ],
     links: [
       { rel: "icon", type: "image/png", href: "/globe-logo.png" },
@@ -105,8 +112,6 @@ function RootShell({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <head>
-        <script dangerouslySetInnerHTML={{ __html: SPLASH_BOOT_SCRIPT }} />
-        <style dangerouslySetInnerHTML={{ __html: SPLASH_CRITICAL_CSS }} />
         <HeadContent />
       </head>
       <body>

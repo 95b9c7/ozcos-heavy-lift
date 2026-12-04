@@ -103,26 +103,6 @@
     letter-spacing: 0.01em;
     text-transform: uppercase;
   }
-
-  html.splash-pending .splash-page-content {
-    visibility: hidden;
-  }
-
-  html.splash-pending body {
-    overflow: hidden;
-  }
-
-  .splash-static-overlay {
-    display: none;
-  }
-
-  html.splash-pending .splash-static-overlay {
-    display: flex;
-  }
-
-  html.splash-react-active .splash-static-overlay {
-    display: none;
-  }
 }
 
 @utility container-x {
@@ -141,7 +121,7 @@
   color: transparent;
 }
 
-@keyframes splash-red-sweep {
+@keyframes hero-red-sweep {
   from {
     transform: scaleX(0);
   }
@@ -150,13 +130,13 @@
   }
 }
 
-@keyframes splash-logo-descend {
+@keyframes hero-logo-descend {
   0% {
-    transform: translateY(-7rem);
+    transform: translateY(-4rem);
     opacity: 0;
   }
   75% {
-    transform: translateY(0.4rem);
+    transform: translateY(0.3rem);
     opacity: 1;
   }
   100% {
@@ -165,30 +145,19 @@
   }
 }
 
-@keyframes splash-rig-exit {
-  to {
-    transform: translateY(-1.75rem);
-    opacity: 0;
-  }
+/* Brand intro: plays once on load, never hides page content. */
+.hero-red-sweep {
+  transform-origin: left;
+  animation: hero-red-sweep 0.4s ease-out both;
 }
 
-@keyframes splash-fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
+.hero-logo-intro {
+  animation: hero-logo-descend 0.8s 0.1s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .splash-logo-descend {
-    animation: splash-fade-in 0.45s ease-out forwards !important;
-    transform: none !important;
-  }
-
-  .splash-rig-exit {
-    animation: splash-fade-in 0.35s ease-in reverse forwards !important;
-    transform: none !important;
+  .hero-red-sweep,
+  .hero-logo-intro {
+    animation: none;
   }
 }

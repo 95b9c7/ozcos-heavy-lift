@@ -1,6 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { SplashScreen, SplashStaticOverlay } from "@/components/SplashScreen";
 import {
   Phone,
   Truck,
@@ -14,7 +13,6 @@ import {
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
-  Mail,
   CheckCircle2,
 } from "lucide-react";
 import fleetHeroImg from "@/assets/orozcos_fleet.png";
@@ -25,19 +23,27 @@ import craneRiggingImg from "@/assets/o_6.webp";
 import recoveryImg from "@/assets/o_3.webp";
 import riggingImg from "@/assets/o_8.webp";
 import logoImg from "@/assets/simple_logo.PNG";
-import globeLogoImg from "@/assets/globe-logo.png";
+import globeLogoImg from "@/assets/globe-logo.webp";
+import { OG_IMAGE, SITE_URL, absoluteUrl } from "@/lib/site";
 
 function Logo({ className = "h-10 w-auto" }: { className?: string }) {
   return <img src={logoImg} alt="Orozcos Inc" width={200} height={48} className={className} />;
 }
 
-function GlobeLogo({ className = "mx-auto w-full max-w-xs" }: { className?: string }) {
+function GlobeLogo({
+  className = "mx-auto w-full max-w-xs",
+  loading,
+}: {
+  className?: string;
+  loading?: "lazy" | "eager";
+}) {
   return (
     <img
       src={globeLogoImg}
       alt="Laredo Orozco's Crane & Towing"
       width={400}
-      height={500}
+      height={573}
+      loading={loading}
       className={className}
     />
   );
@@ -51,16 +57,19 @@ export const Route = createFileRoute("/")({
       { name: "keywords", content: "towing Laredo TX, heavy duty towing Laredo, crane services Laredo, recovery services South Texas, winch outs Laredo, rollover recovery Texas" },
       { property: "og:title", content: "Orozcos Inc — There Is A Difference" },
       { property: "og:description", content: "Heavy towing, recovery, crane & rigging. 35+ years in South Texas." },
-      { property: "og:url", content: "/" },
+      { property: "og:url", content: absoluteUrl("/") },
     ],
-    links: [{ rel: "canonical", href: "/" }],
+    links: [{ rel: "canonical", href: absoluteUrl("/") }],
     scripts: [
       {
         type: "application/ld+json",
         children: JSON.stringify({
           "@context": "https://schema.org",
           "@type": "LocalBusiness",
+          "@id": `${SITE_URL}/#business`,
           name: "Orozcos Inc",
+          url: absoluteUrl("/"),
+          image: OG_IMAGE.url,
           telephone: "+19567243549",
           address: {
             "@type": "PostalAddress",
@@ -84,10 +93,7 @@ const PHONE_HREF = "tel:+19567243549";
 
 function Home() {
   return (
-    <>
-      <SplashStaticOverlay />
-      <SplashScreen />
-      <div className="splash-page-content min-h-screen bg-background text-foreground">
+    <div className="min-h-screen bg-background text-foreground">
       <TopBar />
       <Nav />
       <main>
@@ -104,8 +110,7 @@ function Home() {
       </main>
       <Footer />
       <StickyCall />
-      </div>
-    </>
+    </div>
   );
 }
 
@@ -180,8 +185,8 @@ function Hero() {
     <section className="relative overflow-hidden bg-secondary text-secondary-foreground">
       <img src={fleetHeroImg} alt="Orozcos Inc fleet of heavy duty towing and recovery trucks" width={1920} height={1080} className="absolute inset-0 size-full object-cover opacity-50" />
       <div className="absolute inset-0" style={{ background: "var(--gradient-hero)" }} />
-      <div className="absolute inset-x-0 top-0 h-1 bg-primary" />
-      <div className="container-x relative grid gap-10 py-20 md:py-28 lg:py-36">
+      <div className="absolute inset-x-0 top-0 h-1 bg-primary hero-red-sweep" />
+      <div className="container-x relative grid gap-10 py-20 md:py-28 lg:grid-cols-[1fr_auto] lg:items-center lg:py-36">
         <div className="max-w-3xl">
           <div className="mb-5 inline-flex items-center gap-2 border border-primary/60 bg-primary/10 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-white">
             <span className="size-2 animate-pulse rounded-full bg-primary" /> 35+ Years • South Texas
@@ -200,6 +205,12 @@ function Hero() {
               Request Service <ArrowRight className="size-5 transition-transform group-hover:translate-x-1" />
             </a>
           </div>
+        </div>
+        <div className="hidden lg:block" aria-hidden="true">
+          <GlobeLogo
+            loading="eager"
+            className="hero-logo-intro w-72 drop-shadow-[0_16px_48px_rgba(0,0,0,0.55)] xl:w-80"
+          />
         </div>
       </div>
       <div className="relative border-t border-white/10 bg-black/40 backdrop-blur">
@@ -533,7 +544,7 @@ function About() {
     <section id="about" className="bg-background py-20 md:py-28">
       <div className="container-x grid gap-12 lg:grid-cols-[1.1fr_1fr] lg:items-center">
         <div className="relative flex items-center justify-center bg-muted p-8 sm:p-12">
-          <GlobeLogo className="w-full max-w-sm" />
+          <GlobeLogo loading="lazy" className="w-full max-w-sm" />
           <div className="absolute -bottom-6 -right-6 hidden bg-primary p-6 text-primary-foreground shadow-[var(--shadow-red)] sm:block">
             <div className="font-display text-5xl font-bold leading-none">35+</div>
             <div className="mt-1 text-xs font-semibold uppercase tracking-widest">Years Strong</div>
@@ -559,74 +570,54 @@ function About() {
 }
 
 function Contact() {
-  const [submitted, setSubmitted] = useState(false);
   return (
     <section id="contact" className="bg-muted py-20 md:py-28">
-      <div className="container-x grid gap-10 lg:grid-cols-2">
-        <div>
-          <SectionHeader align="left" eyebrow="Get In Touch" title="Request Service" subtitle="Tell us what you need. For emergencies, please call directly for the fastest response." />
-          <div className="mt-8 space-y-4">
-            <a href={PHONE_HREF} className="flex items-center gap-4 border border-border bg-background p-5 transition-colors hover:border-primary">
-              <div className="grid size-12 place-items-center bg-primary text-primary-foreground"><Phone className="size-5" /></div>
-              <div>
-                <div className="text-xs uppercase tracking-wider text-muted-foreground">24/7 Dispatch</div>
-                <div className="font-display text-xl font-bold">{PHONE}</div>
+      <div className="container-x">
+        <SectionHeader
+          eyebrow="Get In Touch"
+          title="Request Service"
+          subtitle="Call our 24/7 dispatch for emergencies, service requests and quotes. One call gets the right truck and crew on the way."
+        />
+        <div className="mt-12 grid gap-4 md:grid-cols-3">
+          <a
+            href={PHONE_HREF}
+            className="flex items-center gap-4 border border-border bg-background p-5 transition-colors hover:border-primary"
+          >
+            <div className="grid size-12 shrink-0 place-items-center bg-primary text-primary-foreground">
+              <Phone className="size-5" />
+            </div>
+            <div>
+              <div className="text-xs uppercase tracking-wider text-muted-foreground">
+                24/7 Dispatch
               </div>
-            </a>
-            <div className="flex items-center gap-4 border border-border bg-background p-5">
-              <div className="grid size-12 place-items-center bg-secondary text-primary"><MapPin className="size-5" /></div>
-              <div>
-                <div className="text-xs uppercase tracking-wider text-muted-foreground">Main Office</div>
-                <div className="font-display text-base font-bold">8370 Mines Rd, Laredo, TX 78045</div>
+              <div className="font-display text-xl font-bold">{PHONE}</div>
+            </div>
+          </a>
+          <div className="flex items-center gap-4 border border-border bg-background p-5">
+            <div className="grid size-12 shrink-0 place-items-center bg-secondary text-primary">
+              <MapPin className="size-5" />
+            </div>
+            <div>
+              <div className="text-xs uppercase tracking-wider text-muted-foreground">
+                Main Office
+              </div>
+              <div className="font-display text-base font-bold">
+                8370 Mines Rd, Laredo, TX 78045
               </div>
             </div>
-            <div className="flex items-center gap-4 border border-border bg-background p-5">
-              <div className="grid size-12 place-items-center bg-secondary text-primary"><Clock className="size-5" /></div>
-              <div>
-                <div className="text-xs uppercase tracking-wider text-muted-foreground">Hours</div>
-                <div className="font-display text-base font-bold">Open 24 Hours • 7 Days</div>
-              </div>
+          </div>
+          <div className="flex items-center gap-4 border border-border bg-background p-5">
+            <div className="grid size-12 shrink-0 place-items-center bg-secondary text-primary">
+              <Clock className="size-5" />
+            </div>
+            <div>
+              <div className="text-xs uppercase tracking-wider text-muted-foreground">Hours</div>
+              <div className="font-display text-base font-bold">Open 24 Hours • 7 Days</div>
             </div>
           </div>
         </div>
-        <form
-          onSubmit={(e) => { e.preventDefault(); setSubmitted(true); }}
-          className="space-y-4 border border-border bg-background p-6 shadow-[var(--shadow-industrial)] sm:p-8"
-        >
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Full Name" name="name" required />
-            <Field label="Phone Number" name="phone" type="tel" required />
-          </div>
-          <Field label="Email" name="email" type="email" />
-          <div>
-            <label htmlFor="service" className="text-xs font-bold uppercase tracking-wider text-foreground/80">Service Needed</label>
-            <select id="service" required className="mt-1.5 w-full border border-input bg-background px-3 py-3 text-sm focus:border-primary focus:outline-none">
-              <option value="">Select a service…</option>
-              {SERVICES.map((s) => (<option key={s.title}>{s.title}</option>))}
-              <option>Other / Quote Request</option>
-            </select>
-          </div>
-          <Field label="Location / Address" name="location" />
-          <div>
-            <label htmlFor="details" className="text-xs font-bold uppercase tracking-wider text-foreground/80">Details</label>
-            <textarea id="details" rows={4} maxLength={1000} className="mt-1.5 w-full border border-input bg-background px-3 py-3 text-sm focus:border-primary focus:outline-none" placeholder="Describe the situation, vehicle type, etc." />
-          </div>
-          <button type="submit" className="flex w-full items-center justify-center gap-2 bg-primary px-6 py-4 font-display text-base font-bold uppercase tracking-wider text-primary-foreground transition-transform hover:scale-[1.01]">
-            <Mail className="size-4" /> {submitted ? "Request Sent — We'll Call You" : "Send Request"}
-          </button>
-          <p className="text-center text-xs text-muted-foreground">For emergencies, call <a href={PHONE_HREF} className="font-bold text-primary">{PHONE}</a></p>
-        </form>
       </div>
     </section>
-  );
-}
-
-function Field({ label, name, type = "text", required }: { label: string; name: string; type?: string; required?: boolean }) {
-  return (
-    <div>
-      <label htmlFor={name} className="text-xs font-bold uppercase tracking-wider text-foreground/80">{label}{required && <span className="text-primary"> *</span>}</label>
-      <input id={name} name={name} type={type} required={required} maxLength={200} className="mt-1.5 w-full border border-input bg-background px-3 py-3 text-sm focus:border-primary focus:outline-none" />
-    </div>
   );
 }
 
