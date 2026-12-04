@@ -69,6 +69,8 @@ test.describe("homepage", () => {
   test("assets are self-hosted and optimized", async ({ page }) => {
     const external: string[] = [];
     page.on("request", (r) => {
+      // Requests made inside the Google Maps iframe are Google's own.
+      if (r.frame() !== page.mainFrame()) return;
       const url = new URL(r.url());
       if (url.hostname !== "localhost" && !/google\.com$/.test(url.hostname)) {
         external.push(url.href);
@@ -76,7 +78,7 @@ test.describe("homepage", () => {
     });
     await page.goto("/");
     await page.evaluate(() => document.fonts.ready);
-    // Only the Google Maps embed may load from another origin.
+    // The page itself loads nothing from other origins (the Maps iframe aside).
     expect(external).toEqual([]);
     expect(await page.evaluate(() => document.fonts.check("700 16px 'Oswald Variable'"))).toBe(
       true,
