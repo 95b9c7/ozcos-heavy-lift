@@ -141,6 +141,17 @@ test.describe("server", () => {
     expect(res.headers()["location"]).toBe("https://www.orozcosinc.com/es?x=1");
   });
 
+  test("old site page addresses redirect to home page sections", async ({ request }) => {
+    for (const [from, to] of [
+      ["/contact-us", "/#contact"],
+      ["/About-Us/", "/#about"],
+    ]) {
+      const res = await request.get(from, { maxRedirects: 0 });
+      expect(res.status()).toBe(301);
+      expect(res.headers()["location"]).toBe(to);
+    }
+  });
+
   test("unknown pages return 404", async ({ request }) => {
     const res = await request.get("/this-page-does-not-exist");
     expect(res.status()).toBe(404);

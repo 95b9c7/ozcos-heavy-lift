@@ -70,6 +70,26 @@ function compress(request: Request, response: Response): Response {
 const finalize = (request: Request, response: Response) =>
   import.meta.env.PROD ? compress(request, withSecurityHeaders(response)) : response;
 
+/**
+ * Page addresses from the old GoDaddy Website Builder site (and common
+ * guesses at them), sent to the matching section of the home page.
+ */
+const OLD_PATHS: Record<string, string> = {
+  "/contact": "/#contact",
+  "/contact-us": "/#contact",
+  "/about": "/#about",
+  "/about-us": "/#about",
+  "/services": "/#services",
+  "/home": "/",
+};
+
+function oldPathRedirect(request: Request): Response | undefined {
+  const path = new URL(request.url).pathname.replace(/\/+$/, "").toLowerCase();
+  const target = OLD_PATHS[path];
+  if (!target) return undefined;
+  return new Response(null, { status: 301, headers: { location: target } });
+}
+
 /** 301 from an old address of the site to the same page on SITE_URL. */
 function legacyHostRedirect(request: Request): Response | undefined {
   const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "")
@@ -86,7 +106,7 @@ function legacyHostRedirect(request: Request): Response | undefined {
 
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
-    const redirect = legacyHostRedirect(request);
+    const redirect = legacyHostRedirect(request) ?? oldPathRedirect(request);
     if (redirect) return redirect;
     try {
       const handler = await getServerEntry();
