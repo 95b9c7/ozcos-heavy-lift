@@ -50,6 +50,13 @@ One message or a short call covers all of these.
   coverage area). Also helps search and AI answer engines.
 - **Project gallery / case studies** of real recoveries.
 - **Service and city pages** (one page per service and per city).
+- **Chat assistant** (English/Spanish) that answers common questions and
+  sends anyone with an emergency straight to the phone. Needs from the
+  client: answers to the FAQ questions (pricing policy, payment methods,
+  motor clubs/insurance, service radius, vehicle sizes, impound/storage
+  release), where chat leads should go, and an AI provider account with a
+  monthly spending limit. Build the FAQ section first; the bot uses the
+  same answers.
 
 ## Owner tasks
 
