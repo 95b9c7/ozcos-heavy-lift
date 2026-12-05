@@ -1,12 +1,23 @@
 # Backlog
 
 Deferred items from the December 2026 site audit. Phases 1–4 are done;
-Phase 5 covers the Spanish version and live Google reviews.
+Phase 5 added the Spanish version; live Google reviews are built but
+wait on the client.
 
 ## Ask the client
 
 One message or a short call covers all of these.
 
+- **Live Google reviews (built, switched off):** the code is in place and
+  the site shows the saved reviews until it's turned on. Ask the client:
+  OK to put a credit card on a Google Cloud account (expected cost $0)?
+  OK that Google, not us, picks which reviews show (a bad one could
+  appear), or show only 4★ and up? To turn it on: enable "Places API
+  (New)", create an API key restricted to it, find the Place ID (Google's
+  "Place ID Finder"), and set `GOOGLE_PLACES_API_KEY` and
+  `GOOGLE_PLACE_ID` in Railway on the main service only. Also set a daily
+  quota (~30/day) and a $1 budget alert in Google Cloud so it can never
+  cost anything. Details in `src/lib/google-reviews.ts`.
 - **Fleet & commercial accounts section:** do they offer business
   accounts (priority dispatch, monthly invoicing, volume pricing)? Main
   repeat customer types (trucking, oilfield, construction, insurance,
@@ -37,13 +48,6 @@ One message or a short call covers all of these.
 
 ## Owner tasks
 
-- **Live Google reviews:** in Google Cloud, enable "Places API (New)",
-  create an API key restricted to that API, and find the business's Place
-  ID (Google's "Place ID Finder"). Set `GOOGLE_PLACES_API_KEY` and
-  `GOOGLE_PLACE_ID` as Railway service variables (server-only; no rebuild
-  needed, just a redeploy). Until then the site shows the saved reviews.
-  Set a billing budget alert; normal use stays in the free monthly
-  allowance (see `src/lib/google-reviews.ts`).
 - **Spanish copy review:** have a native speaker (ideally the client)
   read `/es`. All text is in `src/lib/content.ts`.
 
