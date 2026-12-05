@@ -3,6 +3,7 @@ import {
   Link,
   createRootRoute,
   useRouter,
+  useRouterState,
   HeadContent,
   Scripts,
   type ErrorComponentProps,
@@ -119,8 +120,11 @@ export const Route = createRootRoute({
 });
 
 function RootShell({ children }: { children: ReactNode }) {
+  // Spanish pages live under /es (see src/lib/content.ts).
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const lang = pathname === "/es" || pathname.startsWith("/es/") ? "es" : "en";
   return (
-    <html lang="en">
+    <html lang={lang}>
       <head>
         <HeadContent />
       </head>

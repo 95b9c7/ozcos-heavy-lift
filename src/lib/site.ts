@@ -33,4 +33,4 @@ export function absoluteUrl(path = "/"): string {
 }
 
 /** Indexable pages, listed in sitemap.xml. */
-export const SITEMAP_PATHS = ["/"];
+export const SITEMAP_PATHS = ["/", "/es"];
