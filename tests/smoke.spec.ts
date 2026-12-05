@@ -132,6 +132,15 @@ test.describe("server", () => {
     expect(await res.text()).toContain("<h1");
   });
 
+  test("old Railway address redirects to the main domain", async ({ request }) => {
+    const res = await request.get("/es?x=1", {
+      headers: { "x-forwarded-host": "ozcos-heavy-lift-production.up.railway.app" },
+      maxRedirects: 0,
+    });
+    expect(res.status()).toBe(301);
+    expect(res.headers()["location"]).toBe("https://www.orozcosinc.com/es?x=1");
+  });
+
   test("unknown pages return 404", async ({ request }) => {
     const res = await request.get("/this-page-does-not-exist");
     expect(res.status()).toBe(404);

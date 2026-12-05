@@ -6,9 +6,17 @@
  * service variables) to "https://www.example.com" and redeploy, or change
  * the fallback below.
  */
-export const SITE_URL = (
-  import.meta.env.VITE_SITE_URL || "https://ozcos-heavy-lift-production.up.railway.app"
-).replace(/\/+$/, "");
+export const SITE_URL = (import.meta.env.VITE_SITE_URL || "https://www.orozcosinc.com").replace(
+  /\/+$/,
+  "",
+);
+
+/**
+ * Old addresses of the live site. Page requests to them get a permanent
+ * redirect to SITE_URL (src/server.ts), so search engines see one site.
+ * The bare orozcosinc.com is forwarded to www by GoDaddy.
+ */
+export const LEGACY_HOSTS = ["ozcos-heavy-lift-production.up.railway.app"];
 
 /** Public business name; must match the Google Business Profile exactly. */
 export const SITE_NAME = "Orozco's Crane Towing & Recovery";

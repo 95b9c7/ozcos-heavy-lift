@@ -3,6 +3,7 @@ import "./lib/error-capture";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { withSecurityHeaders } from "./lib/security-headers";
+import { LEGACY_HOSTS, SITE_URL } from "./lib/site";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -69,8 +70,24 @@ function compress(request: Request, response: Response): Response {
 const finalize = (request: Request, response: Response) =>
   import.meta.env.PROD ? compress(request, withSecurityHeaders(response)) : response;
 
+/** 301 from an old address of the site to the same page on SITE_URL. */
+function legacyHostRedirect(request: Request): Response | undefined {
+  const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "")
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+  if (!LEGACY_HOSTS.includes(host)) return undefined;
+  const url = new URL(request.url);
+  return new Response(null, {
+    status: 301,
+    headers: { location: `${SITE_URL}${url.pathname}${url.search}` },
+  });
+}
+
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
+    const redirect = legacyHostRedirect(request);
+    if (redirect) return redirect;
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);

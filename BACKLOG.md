@@ -28,8 +28,13 @@ One message or a short call covers all of these.
   crane capacity), certifications (WreckMaster/TRAA), year founded.
 - **Email address and social links** (Facebook, other profiles) for the
   footer and the schema `sameAs`.
-- **Custom domain:** do they own one? Then add it in Railway, set
-  `VITE_SITE_URL` to it, and update the Google Business Profile website link.
+- **Email SPF record:** the domain's SPF TXT record only allows GoDaddy
+  (`include:secureserver.net`) but email runs on Microsoft 365, so sent
+  mail may land in spam. Whoever manages their email should confirm and
+  add `include:spf.protection.outlook.com`.
+- **Old Website Builder site:** once www.orozcosinc.com is confirmed on
+  the new site, the client can decide whether to cancel the GoDaddy
+  Website Builder plan.
 - **Contact form:** where should requests go (email, SMS or both) and to
   whom? Rebuild it as a TanStack server function with validation, spam
   protection and real success/error states.
@@ -48,9 +53,13 @@ One message or a short call covers all of these.
 
 ## Owner tasks
 
+- **Domain follow-up:** the site lives at https://www.orozcosinc.com
+  (GoDaddy forwards orozcosinc.com to it; the old Railway address
+  redirects). Update the Google Business Profile website link, then add
+  the domain in Google Search Console and submit
+  `https://www.orozcosinc.com/sitemap.xml`.
 - **Spanish copy review:** have a native speaker (ideally the client)
   read `/es`. All text is in `src/lib/content.ts`.
-
 - **Google Analytics:** create a GA4 property, set `VITE_GA_MEASUREMENT_ID`
   in Railway, and mark `phone_call_click` as a key event.
 - **Manual testing:** a screen-reader pass (VoiceOver/NVDA) and real
