@@ -19,24 +19,30 @@ import type { Flight } from "../sim/flight";
 import { type Pitch, QUALITY, type Quality } from "../sim/hitting";
 import { type AttemptResult, type BuyAmount, MAX_LOADOUT, nextMilestone } from "../state/progress";
 import { type Settings, exportSave, importSave } from "../state/save";
+import { PACK_COLORS, PACK, type TierId } from "../config/packs";
+import { outfit } from "../sim/gear";
+import { packArt } from "./art";
+import { coins, statText, tokens, wornMods } from "./cards";
 import { icon } from "./icons";
+import { LootUI } from "./loot";
 
-type Panel = "upgrades" | "gear" | "powers" | "awards" | "hall" | "settings";
+type Panel = "upgrades" | "packs" | "gear" | "powers" | "awards" | "hall" | "settings";
 const TITLES: Record<Panel, string> = {
   upgrades: "Upgrades",
+  packs: "Packs",
   gear: "Gear",
   powers: "Powers",
   awards: "Awards",
   hall: "Hall of Fame",
   settings: "Settings",
 };
-const coins = (n: number) => `${icon("coin")}<b>${num(n)}</b>`;
 const pct = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v * 100)}%`;
 
 /** All DOM. Reads progress and forwards intent to the game. Never touches the simulation. */
 export class UI {
   panelOpen: Panel | null = null;
   private readonly el: Record<string, HTMLElement> = {};
+  readonly loot: LootUI;
   private amount: BuyAmount = 1;
   private slot: Slot = "bat";
   private picked = "";
@@ -72,7 +78,7 @@ export class UI {
           </div>
         </div>
         <div class="hud-side left"><div class="tag" data-e="where"></div><div class="tag"><b data-e="mph">0</b> mph</div></div>
-        <div class="hud-side right"><div class="tag">${icon("coin")}<b data-e="picked">0</b></div><div class="combo" data-e="combo" hidden></div></div>
+        <div class="hud-side right"><div class="tag">${icon("coin")}<b data-e="picked">0</b></div><div class="found" data-e="found" hidden></div><div class="combo" data-e="combo" hidden></div></div>
         <div class="hud-bottom"><div class="charges" data-e="charges"></div><div class="abilities" data-e="abilities"></div></div>
       </section>
       <button class="round pause" data-e="pause" data-a="pause" aria-label="Pause" hidden>${icon("pause")}</button>
@@ -84,8 +90,20 @@ export class UI {
       <section class="landed" data-e="landed" hidden></section>
       <section class="sheet" data-e="results" hidden role="dialog" aria-label="Results"></section>
       <section class="panel" data-e="panel" hidden role="dialog" aria-modal="true"></section>
+      <section class="sheet-over" data-e="inspect" hidden role="dialog" aria-modal="true" aria-label="Card"></section>
+      <section class="opening" data-e="opening" hidden role="dialog" aria-modal="true" aria-label="Opening a pack"></section>
       <div class="toasts" data-e="toasts" role="status"></div>`;
     root.querySelectorAll<HTMLElement>("[data-e]").forEach((e) => (this.el[e.dataset.e!] = e));
+    this.loot = new LootUI(game, this.el.inspect, this.el.opening, {
+      draw: () => this.draw(),
+      toast: (t, kind) => this.toast(t, kind),
+      locker: () => this.open("gear"),
+      closed: () => {
+        this.draw();
+        if (this.game.phase === "home" && !this.panelOpen) this.home();
+      },
+    });
+    root.addEventListener("change", (e) => this.loot.input(e.target as HTMLSelectElement));
     root.addEventListener("click", (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>("[data-a]");
       if (b && !(b as HTMLButtonElement).disabled) this.act(b.dataset.a!, b.dataset.v ?? "");
@@ -97,8 +115,14 @@ export class UI {
     });
     root.addEventListener("input", (e) => this.input(e.target as HTMLInputElement));
     window.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && this.panelOpen) this.close();
-      if (e.key === "Tab" && this.panelOpen) this.trap(e);
+      if (e.key === "Escape") {
+        if (this.loot.sheetOpen) this.loot.closeSheet();
+        else if (this.loot.opening.open)
+          if (this.loot.opening.showingAll) this.loot.opening.finish();
+          else this.loot.opening.all();
+        else if (this.panelOpen) this.close();
+      }
+      if (e.key === "Tab" && this.top) this.trap(e, this.top);
       const n = Number(e.key) - 1;
       const id = game.progress.data.loadout[n];
       if (game.phase === "flight" && id && !ABILITY[id].auto) game.useAbility(id);
@@ -107,6 +131,25 @@ export class UI {
       this.toast("Progress can't be saved in this browser window", "bad");
     if (game.progress.saves.recovered)
       this.toast("Your save was damaged, so the last backup was restored");
+    this.welcome();
+  }
+
+  /** The dialog in front, if any. */
+  private get top(): HTMLElement | null {
+    if (this.loot.sheetOpen) return this.el.inspect;
+    if (this.loot.opening.open) return this.el.opening;
+    return this.panelOpen ? this.el.panel : null;
+  }
+  get busy(): boolean {
+    return !!this.top;
+  }
+  /** Rewards a loaded save was owed, and any pack whose cards were still being turned over. */
+  private welcome(): void {
+    const late = this.game.progress.late;
+    const n = late.reduce((t, r) => t + r.packs, 0);
+    if (n) this.toast(`Dugout Packs are here. You've already earned ${n}`);
+    this.game.progress.late = [];
+    if (this.game.progress.data.loot.reveal) this.loot.opening.start();
   }
 
   private text(e: HTMLElement, t: string): void {
@@ -126,6 +169,7 @@ export class UI {
     const p = game.progress;
     const audio = game.audio;
     audio.unlock();
+    if (this.loot.act(a, v)) return;
     switch (a) {
       case "play":
         audio.tap();
@@ -177,7 +221,7 @@ export class UI {
       case "buy":
         if (p.buyItem(v)) {
           audio.achievement();
-          game.engine.dress(p.data.equipped);
+          game.engine.dress(outfit(p.data));
           game.engine.batter.cheer = 0.8;
           this.toast(`${ITEM[v].name} is yours`);
           this.celebrate();
@@ -187,7 +231,7 @@ export class UI {
       case "equip":
         if (p.equip(v)) {
           audio.buy();
-          game.engine.dress(p.data.equipped);
+          game.engine.dress(outfit(p.data));
           this.draw();
         }
         break;
@@ -215,7 +259,7 @@ export class UI {
         }
         break;
       case "reset":
-        p.data = p.saves.reset();
+        p.replace(p.saves.reset());
         this.confirming = "";
         game.applySettings();
         game.engine.setQuality(p.data.settings.quality);
@@ -250,19 +294,20 @@ export class UI {
           this.toast("That isn't a Going Yard save code", "bad");
           break;
         }
-        p.data = s;
-        p.commit();
+        p.replace(s);
         game.applySettings();
         game.engine.setQuality(s.settings.quality);
         this.close(true);
         game.home();
         this.toast("Save loaded");
+        this.welcome();
         break;
       }
     }
   }
 
   private input(t: HTMLInputElement): void {
+    if (t.name === "find") return void this.loot.input(t);
     const s = this.game.progress.data.settings;
     if (t.name === "music" || t.name === "sfx") s[t.name] = Number(t.value) / 100;
     else if (t.name === "haptics" || t.name === "reducedMotion" || t.name === "impactFrames")
@@ -272,13 +317,11 @@ export class UI {
     this.game.progress.commit();
   }
 
-  private trap(e: KeyboardEvent): void {
-    const f = [
-      ...this.el.panel.querySelectorAll<HTMLElement>("button:not(:disabled),input,textarea"),
-    ];
+  private trap(e: KeyboardEvent, box: HTMLElement): void {
+    const f = [...box.querySelectorAll<HTMLElement>("button:not(:disabled),input,textarea,select")];
     if (!f.length) return;
     const edge = e.shiftKey ? f[0] : f[f.length - 1];
-    if (document.activeElement === edge || !this.el.panel.contains(document.activeElement)) {
+    if (document.activeElement === edge || !box.contains(document.activeElement)) {
       e.preventDefault();
       (e.shiftKey ? f[f.length - 1] : f[0]).focus();
     }
@@ -305,9 +348,27 @@ export class UI {
             ? `<div><span>Record</span><b>${feet(d.bestFt)} ft</b></div><div class="goal"><i style="transform:scaleX(${m.progress})"></i></div><div class="goal-text"><span>Next: ${m.label}</span><span>${feet(m.ft)} ft</span></div>`
             : `<div><span>First swing</span><b>Clear the fence: 300 ft</b></div>`
         }</div>
-        <button class="big play" data-a="play">Play ball</button>
-        <nav>${nav("upgrades", "up", "Upgrades", p.affordableUpgrades)}${nav("gear", "gear", "Gear", p.affordableItems)}${nav("powers", "powers", "Powers")}${nav("awards", "trophy", "Awards")}${nav("hall", "hall", "Hall", p.canInduct)}</nav>
+        <div class="lineup"><button class="big play" data-a="play">Play ball</button>
+        <button class="packs-go" data-a="open" data-v="packs" aria-label="Dugout Packs${this.loot.waiting ? `, ${this.loot.waiting} to open` : ""}">${packArt(this.bestPack())}<span>Packs</span>${this.loot.waiting ? `<em>${num(this.loot.waiting)}</em>` : ""}</button></div>
+        <nav>${nav("upgrades", "up", "Upgrades", p.affordableUpgrades)}${nav("gear", "gear", "Gear", this.loot.unseen || p.affordableItems)}${nav("powers", "powers", "Powers")}${nav("awards", "trophy", "Awards")}${nav("hall", "hall", "Hall", p.canInduct)}</nav>
       </div>`;
+  }
+
+  /** The best pack waiting, or the plainest one if there are none. */
+  private bestPack(): TierId {
+    const packs = this.game.progress.data.loot.packs;
+    return (Object.keys(packs) as TierId[]).filter((t) => packs[t] > 0).at(-1) ?? "rookie";
+  }
+
+  /** A pack was caught mid-flight. It joins the others beside the coin count. */
+  pack(t: TierId, count: number): void {
+    const f = this.el.found;
+    f.hidden = false;
+    f.innerHTML = `${packArt(t)}<b>${count > 1 ? `×${count}` : ""}</b>`;
+    f.style.setProperty("--p", PACK_COLORS[t]);
+    f.classList.remove("bump");
+    void f.offsetWidth;
+    f.classList.add("bump");
   }
 
   private clearPlay(): void {
@@ -369,6 +430,7 @@ export class UI {
   flight(f: Flight): void {
     this.show("hud");
     this.hudAbilities = "";
+    this.el.found.hidden = true;
     this.el.combo.hidden = f.combo < 2;
     this.live(f, 0);
   }
@@ -461,7 +523,16 @@ export class UI {
     const q = QUALITY[f.launch.quality];
     const m = nextMilestone(p.data.bestFt, 0);
     const n = p.affordableUpgrades + p.affordableItems;
+    const waiting = this.loot.waiting;
     const extra = [
+      ...r.found.map(
+        (t) =>
+          `<li class="pk">${packArt(t)}<span>Caught a <b>${PACK[t].name}</b> on the way</span></li>`,
+      ),
+      ...r.rewards.map(
+        (g) =>
+          `<li class="pk">${g.tier ? packArt(g.tier) : icon("token")}<span><b>${this.loot.prize(g)}</b> ${g.label}</span></li>`,
+      ),
       ...r.discovered
         .slice(-2)
         .map((d) => `<li>${icon("up")}<span>Discovered <b>${d}</b></span></li>`),
@@ -486,7 +557,7 @@ export class UI {
       <div class="earned">${icon("coin")}<b data-c="coins">0</b><span>earned</span></div>
       <div class="next"><div class="goal"><i style="transform:scaleX(${m.progress})"></i></div><div class="goal-text"><span>Next: ${m.label}</span><span>${feet(m.ft)} ft</span></div></div>
       <div class="two"><button class="big alt" data-a="open" data-v="upgrades">Upgrade${n ? `<em>${n}</em>` : ""}</button><button class="big" data-a="play">Again</button></div>
-      <button class="link" data-a="home">Clubhouse</button>`;
+      <div class="links"><button class="link" data-a="home">Clubhouse</button>${waiting ? `<button class="link" data-a="open" data-v="packs">Open ${waiting === 1 ? "your pack" : `${num(waiting)} packs`}</button>` : ""}</div>`;
     const c = (k: string) => this.el.results.querySelector<HTMLElement>(`[data-c=${k}]`)!;
     this.counters = [
       { el: c("ft"), from: 0, to: r.ft, t: 0, d: 0.5, f: feet, tick: 0 },
@@ -541,7 +612,16 @@ export class UI {
     }
     if (silent) return;
     if (this.game.phase === "home") this.home();
+    if (this.game.phase === "results") this.refreshLinks();
     if (this.lastFocus?.isConnected) this.lastFocus.focus({ preventScroll: true });
+  }
+
+  /** The results stay on screen behind a panel, so their pack link has to keep up. */
+  private refreshLinks(): void {
+    const b = this.el.results.querySelector<HTMLElement>("[data-v=packs]");
+    const n = this.loot.waiting;
+    if (b && n) b.textContent = `Open ${n === 1 ? "your pack" : `${num(n)} packs`}`;
+    else b?.remove();
   }
 
   private celebrate(): void {
@@ -549,10 +629,13 @@ export class UI {
     c?.classList.add("spend");
   }
 
+  private get drawn(): string {
+    return `${this.panelOpen} ${this.slot} ${this.loot.view}`;
+  }
   private draw(bought = ""): void {
     if (!this.panelOpen) return;
     const scroll = this.el.panel.querySelector(".scroll")?.scrollTop ?? 0;
-    const same = this.el.panel.dataset.drawn === this.panelOpen + this.slot;
+    const same = this.el.panel.dataset.drawn === this.drawn;
     const active = document.activeElement as HTMLElement | null;
     const focus =
       active && this.el.panel.contains(active) && active.dataset.a
@@ -561,31 +644,22 @@ export class UI {
     const p = this.panelOpen;
     const body = {
       upgrades: () => this.upgrades(bought),
-      gear: () => this.gear(),
+      packs: () => this.loot.packs(),
+      gear: () =>
+        this.loot.tabs() +
+        { locker: () => this.loot.locker(), shop: () => this.gear(), book: () => this.loot.book() }[
+          this.loot.view
+        ](),
       powers: () => this.powers(),
       awards: () => this.awards(),
       hall: () => this.hall(),
       settings: () => this.settings(),
     }[p]();
     const canPlay = p !== "settings" && this.game.phase !== "flight";
-    this.el.panel.innerHTML = `<header class="bar"><h2>${TITLES[p]}</h2><div class="purse" aria-label="Coins">${coins(this.game.progress.data.coins)}</div><button class="round" data-a="close" data-v="" aria-label="Close">${icon("close")}</button></header>${body}${canPlay ? `<footer><button class="big" data-a="play" data-v="">Play ball</button></footer>` : ""}`;
-    this.el.panel.dataset.drawn = this.panelOpen + this.slot;
+    this.el.panel.innerHTML = `<header class="bar"><h2>${TITLES[p]}</h2>${p === "packs" || p === "gear" ? `<div class="purse tk" aria-label="Clubhouse Tokens">${tokens(this.game.progress.data.loot.tokens)}</div>` : ""}<div class="purse" aria-label="Coins">${coins(this.game.progress.data.coins)}</div><button class="round" data-a="close" data-v="" aria-label="Close">${icon("close")}</button></header>${body}${canPlay ? `<footer><button class="big" data-a="play" data-v="">Play ball</button></footer>` : ""}`;
+    this.el.panel.dataset.drawn = this.drawn;
     if (same) this.el.panel.querySelector(".scroll")!.scrollTop = scroll;
-    this.el.panel.querySelectorAll<HTMLElement>("[data-thumb]").forEach((e) => {
-      // A canvas can only be in one place, so the detail card gets a copy.
-      const src = this.game.engine.thumb(e.dataset.thumb!);
-      if (e.dataset.copy === undefined) e.append(src);
-      else {
-        const cv = document.createElement("canvas");
-        cv.width = cv.height = 208;
-        e.append(cv);
-        const paint = (tries: number) => {
-          cv.getContext("2d")!.drawImage(src, 0, 0);
-          if (tries && cv.isConnected) setTimeout(() => paint(tries - 1), 150);
-        };
-        paint(5);
-      }
-    });
+    this.loot.photos(this.el.panel);
     if (focus) this.el.panel.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
   }
 
@@ -613,12 +687,15 @@ export class UI {
   private gear(): string {
     const p = this.game.progress;
     const list = ITEMS.filter((i) => i.slot === this.slot);
-    const sel = ITEM[this.picked] ?? ITEM[p.data.equipped[this.slot]];
-    const worn = ITEM[p.data.equipped[this.slot]];
-    const tabs = SLOTS.map(
-      (s) =>
-        `<button data-a="slot" data-v="${s.id}" aria-pressed="${s.id === this.slot}">${s.name}</button>`,
-    ).join("");
+    const worn = wornMods(p.data, this.slot);
+    const sel = ITEM[this.picked] ?? ITEM[p.data.equipped[this.slot]] ?? list[0];
+    const same = sel === worn.def;
+    const tabs = SLOTS.filter((s) => !s.cosmetic)
+      .map(
+        (s) =>
+          `<button data-a="slot" data-v="${s.id}" aria-pressed="${s.id === this.slot}">${s.name}</button>`,
+      )
+      .join("");
     const cards = list
       .map((i) => {
         const st = p.itemState(i);
@@ -628,14 +705,13 @@ export class UI {
       .join("");
     const st = p.itemState(sel);
     const keys = [
-      ...new Set([...Object.keys(sel.mods), ...(sel === worn ? [] : Object.keys(worn.mods))]),
+      ...new Set([...Object.keys(sel.mods), ...(same ? [] : Object.keys(worn.mods))]),
     ] as StatKey[];
     const stats = keys
       .map((k) => {
         const a = sel.mods[k] ?? 0;
         const d = a - (worn.mods[k] ?? 0);
-        const shown = k === "critPower" ? a * 0.3 : a;
-        return `<li><span>${STAT_NAMES[k]}</span><b>${a ? pct(shown) : "0%"}</b>${sel !== worn && Math.abs(d) > 0.001 ? `<i class="${d > 0 ? "plus" : "minus"}">${d > 0 ? "▲" : "▼"} ${Math.round(Math.abs(k === "critPower" ? d * 0.3 : d) * 100)}</i>` : ""}</li>`;
+        return `<li><span>${STAT_NAMES[k]}</span><b>${a ? statText(k, a) : "0%"}</b>${!same && Math.abs(d) > 0.0005 ? `<i class="${d > 0 ? "plus" : "minus"}">${d > 0 ? "▲" : "▼"} ${statText(k, Math.abs(d)).slice(1)}</i>` : ""}</li>`;
       })
       .join("");
     const action =
@@ -647,7 +723,7 @@ export class UI {
             ? `<p class="need">${icon("lock")} ${sel.rings ? `Hall of Fame induction ${sel.rings}` : `Hit one ${feet(sel.unlockFt)} ft`}</p>`
             : `<button class="big" data-a="buy" data-v="${sel.id}" ${st === "poor" ? "disabled" : ""}>${coins(itemPrice(sel))}</button>`;
     return `<div class="tabs" role="group" aria-label="Gear type">${tabs}</div><div class="scroll"><div class="items">${cards}</div></div>
-      <div class="detail" style="--r:${RARITY[sel.rarity].color}"><div class="thumb" data-thumb="${sel.id}" data-copy></div><div><span class="rar">${RARITY[sel.rarity].name}</span><h3>${sel.name}</h3><p>${sel.blurb}</p>
+      <div class="detail" style="--r:${RARITY[sel.rarity].color}"><div class="thumb" data-thumb="${sel.id}"></div><div><span class="rar">${RARITY[sel.rarity].name}</span><h3>${sel.name}</h3><p>${sel.blurb}</p>
       <ul>${stats || "<li><span>No bonuses</span></li>"}</ul></div>${action}</div>`;
   }
 
@@ -700,12 +776,12 @@ export class UI {
     const act = !p.canInduct
       ? `<p class="need">${icon("lock")} Hit one ${feet(PRESTIGE.unlockFt)} ft this career. Best so far: ${feet(d.bestFt)} ft</p>`
       : this.confirming === "induct"
-        ? `<p class="lead"><b>Start a new career now?</b> Coins, upgrades and bought gear go back to zero.</p><div class="two"><button class="big alt" data-a="confirm" data-v="">Not yet</button><button class="big" data-a="induct" data-v="">Induct me</button></div>`
+        ? `<p class="lead"><b>Start a new career now?</b> Coins, upgrades and shop gear go back to zero.</p><div class="two"><button class="big alt" data-a="confirm" data-v="">Not yet</button><button class="big" data-a="induct" data-v="">Induct me</button></div>`
         : `<button class="big" data-a="confirm" data-v="induct">Retire for ${rings} rings</button>`;
     return `<div class="scroll hall"><p class="lead">Retire a great career and start the next one stronger. It's optional, and your rings never go away.</p>
       <div class="plaque">${icon("hall")}<b>${num(d.rings)}</b><span>${d.rings === 1 ? "ring" : "rings"} · ${d.inductions} induction${d.inductions === 1 ? "" : "s"}</span></div>
       <table class="pay"><tbody><tr><td>Earnings bonus</td><td>${pct(now)}${rings ? ` → <b>${pct(then)}</b>` : ""}</td></tr><tr><td>Power bonus</td><td>${pct(d.rings * PRESTIGE.powerPerRing)}${rings ? ` → <b>${pct((d.rings + rings) * PRESTIGE.powerPerRing)}</b>` : ""}</td></tr>${prize ? `<tr><td>Next induction gift</td><td><b>${prize.name}</b></td></tr>` : ""}</tbody></table>
-      <div class="split"><div><h3>Resets</h3><ul><li>Coins</li><li>Upgrade levels</li><li>Bought gear</li><li>Career record and place bonuses</li></ul></div><div><h3>Stays</h3><ul><li>Rings and Hall gear</li><li>Unlocked powers</li><li>Awards and prizes</li><li>All-time best and gear unlocks</li></ul></div></div>${act}</div>`;
+      <div class="split"><div><h3>Resets</h3><ul><li>Coins</li><li>Upgrade levels</li><li>Shop gear</li><li>Career record and place bonuses</li></ul></div><div><h3>Stays</h3><ul><li>Rings and Hall gear</li><li>Unlocked powers</li><li>Awards and prizes</li><li>Packs, cards and tokens</li><li>All-time best and gear unlocks</li></ul></div></div>${act}</div>`;
   }
 
   private settings(): string {

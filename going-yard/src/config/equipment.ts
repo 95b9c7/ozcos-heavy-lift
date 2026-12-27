@@ -1,5 +1,15 @@
 export type Rarity = "common" | "uncommon" | "rare" | "epic" | "legendary" | "mythic";
-export type Slot = "bat" | "ball" | "gloves" | "cleats" | "uniform" | "accessory";
+export type Slot =
+  | "bat"
+  | "ball"
+  | "gloves"
+  | "cleats"
+  | "uniform"
+  | "helmet"
+  | "accessory"
+  | "trail"
+  | "impact"
+  | "flair";
 export type StatKey =
   | "power"
   | "batSpeed"
@@ -11,11 +21,14 @@ export type StatKey =
   | "crit"
   | "critPower"
   | "luck"
-  | "earn";
+  | "earn"
+  | "boost"
+  | "tough"
+  | "env";
 
 export const STAT_NAMES: Record<StatKey, string> = {
   power: "Power",
-  batSpeed: "Bat speed",
+  batSpeed: "Launch speed",
   precision: "Sweet spot",
   control: "Launch control",
   bounce: "Bounce",
@@ -25,24 +38,41 @@ export const STAT_NAMES: Record<StatKey, string> = {
   critPower: "Crit power",
   luck: "Luck",
   earn: "Earnings",
+  boost: "Power-ups",
+  tough: "Obstacle resistance",
+  env: "World boosts",
 };
+
+export const GEAR_KEYS = Object.keys(STAT_NAMES) as StatKey[];
 
 export const RARITY: Record<Rarity, { name: string; color: string; priceFactor: number }> = {
   common: { name: "Common", color: "#8b95a5", priceFactor: 1 },
   uncommon: { name: "Uncommon", color: "#3fa65a", priceFactor: 1.4 },
   rare: { name: "Rare", color: "#2f7fd6", priceFactor: 2 },
   epic: { name: "Epic", color: "#9a4fd8", priceFactor: 3 },
-  legendary: { name: "Legendary", color: "#ee8a12", priceFactor: 4.5 },
-  mythic: { name: "Mythic", color: "#e3345f", priceFactor: 6 },
+  legendary: { name: "Legendary", color: "#eda200", priceFactor: 4.5 },
+  mythic: { name: "Mythic", color: "#dc2430", priceFactor: 6 },
 };
-export const SLOTS: { id: Slot; name: string }[] = [
-  { id: "bat", name: "Bats" },
-  { id: "ball", name: "Balls" },
-  { id: "gloves", name: "Gloves" },
-  { id: "cleats", name: "Cleats" },
-  { id: "uniform", name: "Kits" },
-  { id: "accessory", name: "Extras" },
+export const RARITIES = Object.keys(RARITY) as Rarity[];
+export const rankOf = (r: Rarity): number => RARITIES.indexOf(r);
+
+/** Cosmetic slots change how things look and never carry stats. */
+export const SLOTS: { id: Slot; name: string; one: string; job: string; cosmetic?: boolean }[] = [
+  { id: "bat", name: "Bats", one: "Bat", job: "Hitting power" },
+  { id: "ball", name: "Balls", one: "Ball", job: "Air, bounce and roll" },
+  { id: "gloves", name: "Gloves", one: "Gloves", job: "Timing and crits" },
+  { id: "cleats", name: "Cleats", one: "Cleats", job: "Stance and launch angle" },
+  { id: "uniform", name: "Kits", one: "Kit", job: "Earnings and power-ups" },
+  { id: "helmet", name: "Helmets", one: "Helmet", job: "Obstacles and world boosts" },
+  { id: "accessory", name: "Extras", one: "Extra", job: "A bit of everything" },
+  { id: "trail", name: "Trails", one: "Ball trail", job: "Looks only", cosmetic: true },
+  { id: "impact", name: "Effects", one: "Hit effect", job: "Looks only", cosmetic: true },
+  { id: "flair", name: "Flair", one: "Flair", job: "Looks only", cosmetic: true },
 ];
+export const SLOT = Object.fromEntries(SLOTS.map((s) => [s.id, s])) as Record<
+  Slot,
+  (typeof SLOTS)[number]
+>;
 
 export interface Look {
   main: number;
@@ -50,6 +80,8 @@ export interface Look {
   glow?: number;
   /** Shape or pattern variant. */
   kind?: string;
+  /** Extra colours for trails and hit effects. */
+  colors?: number[];
 }
 export interface ItemDef {
   id: string;
@@ -466,6 +498,76 @@ export const ITEMS: ItemDef[] = [
     "Third induction. There is no fourth crown.",
     3,
   ),
+  item(
+    "helmet",
+    "helm-std",
+    "Team Helmet",
+    "common",
+    0,
+    {},
+    { main: 0xd8322f, accent: 0xffffff, kind: "team" },
+    "Matches whatever you're wearing.",
+  ),
+  item(
+    "helmet",
+    "helm-catcher",
+    "Catcher's Lid",
+    "uncommon",
+    4000,
+    { tough: 0.15 },
+    { main: 0x22335c, accent: 0xf7c331, kind: "ridge" },
+    "Built to take one off the nose.",
+  ),
+  item(
+    "helmet",
+    "helm-pilot",
+    "Barnstormer",
+    "epic",
+    120_000,
+    { env: 0.18, boost: 0.1 },
+    { main: 0x6b4327, accent: 0xffe0a0, kind: "goggles" },
+    "Every gust is a tailwind if you point the right way.",
+  ),
+  item(
+    "helmet",
+    "helm-orbit",
+    "Orbital Dome",
+    "legendary",
+    6_000_000,
+    { boost: 0.3, aero: 0.2 },
+    { main: 0xe9eef7, accent: 0x5ad7ff, glow: 0x16324a, kind: "dome" },
+    "Pressurized. Mostly for effect.",
+  ),
+  item(
+    "trail",
+    "trail-std",
+    "Clean Streak",
+    "common",
+    0,
+    {},
+    { main: 0xffffff, accent: 0xffffff, kind: "ball" },
+    "Takes the colour of the ball.",
+  ),
+  item(
+    "impact",
+    "impact-std",
+    "Classic Crack",
+    "common",
+    0,
+    {},
+    { main: 0xffffff, accent: 0xffd24a, kind: "none" },
+    "Just the bat and the ball.",
+  ),
+  item(
+    "flair",
+    "flair-none",
+    "No Flair",
+    "common",
+    0,
+    {},
+    { main: 0, accent: 0, kind: "none" },
+    "All business.",
+  ),
 ];
 export const ITEM = Object.fromEntries(ITEMS.map((i) => [i.id, i])) as Record<string, ItemDef>;
 export const STARTERS: Record<Slot, string> = {
@@ -474,5 +576,9 @@ export const STARTERS: Record<Slot, string> = {
   gloves: "glove-worn",
   cleats: "cleat-old",
   uniform: "uni-home",
+  helmet: "helm-std",
   accessory: "acc-none",
+  trail: "trail-std",
+  impact: "impact-std",
+  flair: "flair-none",
 };

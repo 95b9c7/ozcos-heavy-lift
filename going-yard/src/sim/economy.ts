@@ -50,12 +50,20 @@ export function payout(
   for (let i = seenBiomes + 1; i <= f.furthestBiome; i++)
     found += payoutFor(BIOMES[i].ft) * E.discoveryShare;
   add("New places", found);
+  if (f.stats.uniques.has("goldrush") && bestFt > 0 && ft > bestFt)
+    add("Gold Rush", lines.reduce((s, l) => s + l.amount, 0) * 0.3);
 
   const comboMultiplier = 1 + Math.min(E.comboCap, f.maxCombo) * E.comboStep;
   const subtotal = lines.reduce((s, l) => s + l.amount, 0);
   const total = Math.floor(subtotal * comboMultiplier * f.stats.earn * (f.doubled ? 2 : 1));
   return { lines, comboMultiplier, earnMultiplier: f.stats.earn, doubled: f.doubled, total };
 }
+
+/** Two significant figures, so prices read well. */
+export const tidy = (raw: number): number => {
+  const mag = 10 ** Math.max(0, Math.floor(Math.log10(raw)) - 1);
+  return Math.round(raw / mag) * mag;
+};
 
 export const upgradeCost = (u: UpgradeDef, level: number) => costAt(u.base, u.growth, level);
 
@@ -80,9 +88,7 @@ export function bulkCost(
 /** Prices follow the payout curve at the item's unlock distance, so they stay in step with income. */
 export const itemPrice = (i: ItemDef): number => {
   if (i.unlockFt === 0) return 0;
-  const raw = payoutFor(i.unlockFt) * RARITY[i.rarity].priceFactor * 1.6;
-  const mag = 10 ** Math.max(0, Math.floor(Math.log10(raw)) - 1);
-  return Math.round(raw / mag) * mag;
+  return tidy(payoutFor(i.unlockFt) * RARITY[i.rarity].priceFactor * 1.6);
 };
 
 /** Hall of Fame rings for a career that reached `bestFt`. */

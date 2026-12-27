@@ -1,6 +1,7 @@
 import type { SaveData } from "../state/save";
 import { BIOMES } from "./biomes";
-import { ITEM } from "./equipment";
+import { CARD } from "./cards";
+import { ITEM, STARTERS } from "./equipment";
 
 export interface AchievementDef {
   id: string;
@@ -22,6 +23,8 @@ const a = (
   at: AchievementDef["at"],
   item?: string,
 ): AchievementDef => ({ id, name, goal, coins, at, item });
+
+const BLANKS = [STARTERS.helmet, STARTERS.trail, STARTERS.impact, STARTERS.flair];
 
 export const ACHIEVEMENTS: AchievementDef[] = [
   a("perfect", "Sweet Spot", "Land a perfect hit", 150, (s) => [
@@ -58,10 +61,25 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   a("up100", "Student of the Game", "Own 100 upgrade levels", 6000, (s) => [levels(s), 100]),
   a("up250", "Franchise Player", "Own 250 upgrade levels", 80_000, (s) => [levels(s), 250]),
   a("legendgear", "Top Shelf", "Own a legendary item", 50_000, (s) => [
-    s.owned.filter((i) => ITEM[i] && ["legendary", "mythic"].includes(ITEM[i].rarity)).length,
+    [...s.owned.map((i) => ITEM[i]), ...s.loot.items.map((i) => CARD[i.card])].filter(
+      (i) => i && ["legendary", "mythic"].includes(i.rarity),
+    ).length,
     1,
   ]),
-  a("collector", "Clubhouse Locker", "Own 15 items", 10_000, (s) => [s.owned.length, 15]),
+  a("collector", "Clubhouse Locker", "Own 15 items", 10_000, (s) => [
+    // The looks everyone starts with don't count.
+    s.owned.filter((i) => !BLANKS.includes(i)).length + s.loot.items.length,
+    15,
+  ]),
+  a("packs10", "Box Break", "Open 10 Dugout Packs", 3000, (s) => [
+    Object.values(s.loot.opened).reduce((x, y) => x + y, 0),
+    10,
+  ]),
+  a("cards25", "Binder Kid", "Find 25 different cards", 25_000, (s) => [
+    Object.keys(s.loot.seen).length,
+    25,
+  ]),
+  a("craft5", "Clubhouse Tinkerer", "Craft 5 cards", 20_000, (s) => [s.loot.crafted, 5]),
   a("combo10", "On a Roll", "Reach a 10 combo", 500, (s) => [s.stats.bestCombo, 10]),
   a("combo25", "Pinball Wizard", "Reach a 25 combo", 12_000, (s) => [s.stats.bestCombo, 25]),
   a("bounce50", "Good Hands", "Land 50 Power Bounces", 2500, (s) => [s.stats.powerBounces, 50]),

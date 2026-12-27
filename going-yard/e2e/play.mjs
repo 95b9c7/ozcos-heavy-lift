@@ -1,6 +1,6 @@
 /**
  * Plays the production build in a real browser, by touch, like a person would.
- * Usage: npm run build && npm run test:e2e [-- play|offline|sizes]
+ * Usage: npm run build && npm run test:e2e [-- play|packs|offline|sizes]
  * Needs Playwright available globally or in the project.
  */
 import { spawn } from "node:child_process";
@@ -108,6 +108,48 @@ async function play() {
   check(errors.length === 0, "no errors" + (errors[0] ? ": " + errors[0] : ""));
 }
 
+/** Buys a pack, opens it, and reloads halfway through: the cards must be exactly the same. */
+async function packs() {
+  const { ctx, page, errors } = await open(393, 760);
+  const saved = () =>
+    page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem("going-yard/save")).loot));
+  const tap = (sel) => page.locator(sel).first().dispatchEvent("click");
+  await tap(".play");
+  await swing(page);
+  await page.waitForSelector(".sheet:not([hidden]) [data-a=home]", { timeout: 60_000 });
+  await tap(".sheet [data-a=home]");
+  await tap(".packs-go");
+  check((await page.locator(".pack").count()) === 6, "six packs on the shelf");
+  await tap("[data-a=odds][data-v=rookie]");
+  check((await page.locator(".odds tbody tr").count()) === 3, "odds are listed before opening");
+  await tap("[data-a=pack-open]");
+  await page.waitForSelector(".sealed");
+  const before = await saved();
+  check(before.includes('"reveal":{'), "cards are saved before the reveal");
+  await page.reload();
+  await page.waitForSelector(".sealed");
+  check((await saved()) === before, "a reload mid-reveal changes nothing");
+  await tap(".sealed");
+  await page.waitForSelector(".flipper.turned", { timeout: 8000 });
+  await tap("[data-a=reveal-all]");
+  await page.waitForSelector(".haul-all");
+  await page.screenshot({ path: "shots/packs.png" });
+  await tap("[data-a=reveal-done]");
+  check((await saved()).includes('"reveal":null'), "the pack is finished");
+  await page.waitForSelector(".packs-go");
+  await tap("[data-v=gear]");
+  check((await page.locator(".mini[data-a=inspect]").count()) > 0, "the cards are in the locker");
+  await tap(".mini[data-a=inspect]");
+  await tap("[data-a=wear]");
+  await page.waitForSelector("[data-a=take-off]");
+  check(true, "a card can be equipped");
+  await tap("[data-a=sheet-close]");
+  await tap("[data-a=view][data-v=book]");
+  check((await page.locator(".pocket:not(.unseen)").count()) > 0, "the binder shows found cards");
+  check(errors.length === 0, `no errors ${errors.join()}`);
+  await ctx.close();
+}
+
 async function offline() {
   const { ctx, page } = await open();
   await page.evaluate(() => navigator.serviceWorker.ready);
@@ -151,7 +193,7 @@ async function sizes() {
 let code = 0;
 try {
   for (let i = 0; i < 40 && !(await fetch(url).catch(() => null)); i++) await sleep(250);
-  for (const [name, run] of Object.entries({ play, offline, sizes })) {
+  for (const [name, run] of Object.entries({ play, packs, offline, sizes })) {
     if (only && only !== name) continue;
     console.log(name);
     await run();

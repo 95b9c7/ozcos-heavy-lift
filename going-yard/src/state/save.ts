@@ -1,9 +1,27 @@
 import { ABILITY, type AbilityId } from "../config/abilities";
 import { BIOMES } from "../config/biomes";
-import { ITEM, STARTERS, type Slot } from "../config/equipment";
+import { CARD } from "../config/cards";
+import {
+  ITEM,
+  RARITIES,
+  type Rarity,
+  STARTERS,
+  type Slot,
+  type StatKey,
+} from "../config/equipment";
+import {
+  LOCKER_SIZE,
+  MAX_LEVEL,
+  MOD_COUNT,
+  MOD_KEYS,
+  REPEATS,
+  TIERS,
+  type TierId,
+} from "../config/packs";
 import { UPGRADES, type UpgradeId } from "../config/upgrades";
+import type { GearItem } from "../sim/gear";
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 const KEY = "going-yard/save";
 const BACKUP = "going-yard/save.bak";
 
@@ -31,6 +49,33 @@ export interface LifetimeStats {
   totalFt: number;
   totalCoins: number;
 }
+/** One revealed card: a copy already in the locker, or tokens already banked. */
+export type Reveal = { item: string; first: boolean } | { tokens: number; rarity: Rarity };
+/** Everything about packs and collected gear. Hall of Fame inductions leave it alone. */
+export interface LootSave {
+  packs: Record<TierId, number>;
+  items: GearItem[];
+  nextId: number;
+  tokens: number;
+  /** Packs opened in a row without reaching each tier's guarantee. */
+  dry: Record<TierId, number>;
+  opened: Record<TierId, number>;
+  /** Cards pulled, by rarity. */
+  pulled: Record<Rarity, number>;
+  /** When each card was first found. Survives dismantling. */
+  seen: Record<string, number>;
+  /** One-time rewards already given. */
+  claimed: string[];
+  /** Repeating rewards already given. */
+  repeats: Record<string, number>;
+  /** An opened pack whose cards have not all been shown. Its contents are already in the locker. */
+  reveal: { tier: TierId; packs: number; cards: Reveal[] } | null;
+  /** State of the pack dice, so a reload can't change the next pull. */
+  dice: number;
+  crafted: number;
+  scrapped: number;
+  tokensEarned: number;
+}
 export interface SaveData {
   version: number;
   savedAt: number;
@@ -52,7 +97,27 @@ export interface SaveData {
   stats: LifetimeStats;
   settings: Settings;
   tutorial: number;
+  loot: LootSave;
 }
+const zeros = <K extends string>(keys: readonly K[]) =>
+  Object.fromEntries(keys.map((k) => [k, 0])) as Record<K, number>;
+export const newLoot = (): LootSave => ({
+  packs: zeros(TIERS),
+  items: [],
+  nextId: 1,
+  tokens: 0,
+  dry: zeros(TIERS),
+  opened: zeros(TIERS),
+  pulled: zeros(RARITIES),
+  seen: {},
+  claimed: [],
+  repeats: zeros(REPEATS.map((r) => r.id)),
+  reveal: null,
+  dice: Math.floor(Math.random() * 2 ** 32),
+  crafted: 0,
+  scrapped: 0,
+  tokensEarned: 0,
+});
 
 export function newSave(): SaveData {
   return {
@@ -94,16 +159,99 @@ export function newSave(): SaveData {
       quality: "auto",
     },
     tutorial: 0,
+    loot: newLoot(),
   };
 }
 
 /** Each entry upgrades a save from that version to the next. */
-const MIGRATIONS: Record<number, (s: Record<string, unknown>) => void> = {};
+const MIGRATIONS: Record<number, (s: Record<string, unknown>) => void> = {
+  // Packs arrive. One-time rewards already earned are handed over on load. Repeating ones start
+  // from here, so a long career does not come back to dozens of packs.
+  1: (s) => {
+    const stats = isObj(s.stats) ? s.stats : {};
+    s.loot = {
+      repeats: {
+        swings: Math.floor(num(stats.attempts, 0) / 10),
+        inductions: num(s.inductions, 0),
+      },
+    };
+  },
+};
 
 const num = (v: unknown, fallback: number, max = 1e300) =>
   typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.min(v, max) : fallback;
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
+
+const whole = (v: unknown, fallback = 0, max = 1e9) => Math.floor(num(v, fallback, max));
+function validateItem(raw: unknown): GearItem | null {
+  if (!isObj(raw) || typeof raw.id !== "string" || !/^g\d+$/.test(raw.id)) return null;
+  const card = typeof raw.card === "string" ? CARD[raw.card] : undefined;
+  if (!card) return null;
+  const mods: GearItem["mods"] = [];
+  if (Array.isArray(raw.mods) && !card.cosmetic)
+    for (const m of raw.mods) {
+      if (!Array.isArray(m) || mods.length >= MOD_COUNT[card.rarity]) continue;
+      const key = m[0] as StatKey;
+      if (MOD_KEYS.includes(key) && !mods.some((x) => x[0] === key))
+        mods.push([key, num(m[1], 0, 1)]);
+    }
+  const g: GearItem = {
+    id: raw.id,
+    card: card.id,
+    mods,
+    level: card.cosmetic ? 0 : whole(raw.level, 0, MAX_LEVEL),
+    at: num(raw.at, 0),
+  };
+  for (const k of ["fav", "lock", "fresh"] as const) if (raw[k] === true) g[k] = true;
+  return g;
+}
+function validateLoot(raw: unknown): LootSave {
+  const l = newLoot();
+  if (!isObj(raw)) return l;
+  const counts = <K extends string>(to: Record<K, number>, from: unknown) => {
+    if (isObj(from)) for (const k of Object.keys(to) as K[]) to[k] = whole(from[k]);
+  };
+  counts(l.packs, raw.packs);
+  counts(l.dry, raw.dry);
+  counts(l.opened, raw.opened);
+  counts(l.pulled, raw.pulled);
+  counts(l.repeats, raw.repeats);
+  const ids = new Set<string>();
+  if (Array.isArray(raw.items))
+    // A little over the limit is allowed: nothing a player owns is ever thrown away to fit.
+    for (const r of raw.items.slice(0, LOCKER_SIZE * 2)) {
+      const g = validateItem(r);
+      if (g && !ids.has(g.id)) {
+        ids.add(g.id);
+        l.items.push(g);
+      }
+    }
+  // Ids are never reused, even if the counter was damaged.
+  l.nextId = Math.max(whole(raw.nextId, 1), ...l.items.map((i) => Number(i.id.slice(1)) + 1));
+  l.tokens = whole(raw.tokens, 0, 1e12);
+  l.tokensEarned = whole(raw.tokensEarned, 0, 1e12);
+  l.crafted = whole(raw.crafted);
+  l.scrapped = whole(raw.scrapped);
+  l.dice = whole(raw.dice, l.dice, 2 ** 32 - 1);
+  if (isObj(raw.seen))
+    for (const [id, at] of Object.entries(raw.seen)) if (CARD[id]) l.seen[id] = num(at, 0);
+  for (const i of l.items) l.seen[i.card] ??= i.at;
+  if (Array.isArray(raw.claimed))
+    l.claimed = [...new Set(raw.claimed.filter((c): c is string => typeof c === "string"))];
+  const r = raw.reveal;
+  if (isObj(r) && TIERS.includes(r.tier as TierId) && Array.isArray(r.cards)) {
+    const cards = r.cards.filter(
+      (c): c is Reveal =>
+        isObj(c) &&
+        ((typeof c.item === "string" && ids.has(c.item)) ||
+          (typeof c.tokens === "number" && RARITIES.includes(c.rarity as Rarity))),
+    );
+    if (cards.length)
+      l.reveal = { tier: r.tier as TierId, packs: Math.max(1, whole(r.packs, 1)), cards };
+  }
+  return l;
+}
 
 /** Turns anything into a valid save, or returns null if it is not one of ours. */
 export function validate(raw: unknown): SaveData | null {
@@ -128,10 +276,13 @@ export function validate(raw: unknown): SaveData | null {
         ...src.owned.filter((i): i is string => typeof i === "string" && i in ITEM),
       ]),
     ];
+  s.loot = validateLoot(src.loot);
   if (isObj(src.equipped))
     for (const slot of Object.keys(STARTERS) as Slot[]) {
       const id = src.equipped[slot];
-      if (typeof id === "string" && ITEM[id]?.slot === slot && s.owned.includes(id))
+      if (typeof id !== "string") continue;
+      const copy = s.loot.items.find((i) => i.id === id);
+      if (copy ? CARD[copy.card].slot === slot : ITEM[id]?.slot === slot && s.owned.includes(id))
         s.equipped[slot] = id;
     }
   if (Array.isArray(src.loadout))

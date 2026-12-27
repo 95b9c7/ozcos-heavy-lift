@@ -1,16 +1,39 @@
 import { ABILITIES } from "../config/abilities";
 import { PHYSICS } from "../config/balance";
-import { ITEMS, type Slot } from "../config/equipment";
+import { CARD } from "../config/cards";
+import { ITEMS, SLOTS, type Slot, type StatKey } from "../config/equipment";
+import { TIERS, type TierId } from "../config/packs";
 import { UPGRADES } from "../config/upgrades";
 import { Rng } from "../core/rng";
+import {
+  buyPack,
+  claimRewards,
+  levelCost,
+  levelUp,
+  mergeable,
+  merge,
+  openPacks,
+  packPrice,
+  packUnlocked,
+  scrap,
+  spares,
+  wear,
+} from "../state/loot";
 import { type SaveData, newSave } from "../state/save";
 import { biomeIndexAt } from "./distance";
 import { itemPrice, payout, upgradeCost } from "./economy";
 import { Flight } from "./flight";
+import { type Mods, itemMods, resolve } from "./gear";
 import { choosePitch, classify, launchFor } from "./hitting";
 import { computeStats } from "./stats";
 
+/**
+ * What a bot does with its money. "upgrades" never opens a pack or buys gear. "shop" adds shop gear.
+ * "free" also opens packs it finds and earns. "packs" spends a third of its income on more.
+ */
+export type Style = "upgrades" | "shop" | "free" | "packs";
 export interface CareerOptions {
+  style?: Style;
   attempts: number;
   /** Standard deviation of tap error, in seconds. */
   skill: number;
@@ -28,6 +51,9 @@ export interface AttemptLog {
   seconds: number;
   bought: number;
   power: number;
+  /** Packs opened so far, and the total still affordable of the best tier. */
+  packs: number;
+  packPrice: number;
 }
 
 /** Fly one attempt headlessly, using abilities the way a sensible player would. */
@@ -56,6 +82,9 @@ export function autoplay(f: Flight, rng: Rng, bounceSkill: number): void {
 export function simulateCareer(o: CareerOptions): { log: AttemptLog[]; save: SaveData } {
   const rng = new Rng(o.seed);
   const save = o.save ?? newSave();
+  const style = o.style ?? "shop";
+  save.loot.dice = o.seed;
+  const purse = { packs: 0 };
   const log: AttemptLog[] = [];
   for (let n = 1; n <= o.attempts; n++) {
     const stats = computeStats(save);
@@ -71,10 +100,25 @@ export function simulateCareer(o: CareerOptions): { log: AttemptLog[]; save: Sav
     const pay = payout(f, pitch, save.bestFt, save.biomes);
     save.coins += pay.total;
     save.bestFt = Math.max(save.bestFt, f.feet);
+    save.allTimeFt = Math.max(save.allTimeFt, f.feet);
+    save.stats.attempts++;
+    for (const t of f.packs) save.loot.packs[t]++;
+    claimRewards(save);
     save.biomes = Math.max(save.biomes, biomeIndexAt(f.x));
     save.loadout = ABILITIES.filter((a) => a.unlockFt <= save.bestFt)
       .slice(-2)
       .map((a) => a.id);
+    if (style === "packs") {
+      purse.packs += pay.total / 3;
+      const best = TIERS.filter((t) => packUnlocked(save, t)).at(-1)!;
+      while (purse.packs >= packPrice(save, best) && buyPack(save, best))
+        purse.packs -= packPrice(save, best);
+    }
+    if (style === "free" || style === "packs") spendLoot(save);
+    const held = style === "packs" ? Math.min(save.coins, purse.packs) : 0;
+    save.coins -= held;
+    const bought = shop(save, style !== "upgrades");
+    save.coins += held;
     log.push({
       n,
       ft: f.feet,
@@ -82,36 +126,70 @@ export function simulateCareer(o: CareerOptions): { log: AttemptLog[]; save: Sav
       earned: pay.total,
       quality: q,
       seconds: f.time,
-      bought: shop(save),
+      bought,
       power: stats.power,
+      packs: TIERS.reduce((t, k) => t + save.loot.opened[k], 0),
+      packPrice: packPrice(save, TIERS.filter((t) => packUnlocked(save, t)).at(-1)!),
     });
   }
   return { log, save };
 }
 
+/** How much a bot values each stat. */
+const VALUE: Mods = {
+  power: 2,
+  batSpeed: 2,
+  aero: 1,
+  bounce: 1,
+  earn: 1,
+  luck: 2,
+  crit: 1,
+  momentum: 0.4,
+  precision: 0.5,
+  control: 0.5,
+  critPower: 0.2,
+  boost: 0.3,
+  tough: 0.3,
+  env: 0.4,
+};
+export const worth = (m: Mods): number =>
+  (Object.entries(m) as [StatKey, number][]).reduce((s, [k, v]) => s + v * (VALUE[k] ?? 0), 0);
+const wornWorth = (save: SaveData, slot: Slot): number => {
+  const r = resolve(save.loot.items, save.equipped[slot])!;
+  return worth(r.item ? itemMods(r.item) : r.def.mods);
+};
+
+/** Opens everything, wears whatever is better, clears spares and levels what is worn. */
+function spendLoot(save: SaveData): void {
+  for (const t of TIERS as TierId[]) while (openPacks(save, t, 1)) save.loot.reveal = null;
+  for (const g of save.loot.items) {
+    delete g.fresh;
+    const c = CARD[g.card];
+    if (worth(itemMods(g)) > wornWorth(save, c.slot)) wear(save, g.id);
+  }
+  const worn = SLOTS.map((s) => save.loot.items.find((i) => i.id === save.equipped[s.id])).filter(
+    (g) => g !== undefined,
+  );
+  for (const g of worn) while (mergeable(save, g).length && merge(save, g.id));
+  const extra = spares(save);
+  if (extra.length)
+    scrap(
+      save,
+      extra.map((g) => g.id),
+    );
+  for (const g of worn) while (levelCost(g) <= save.loot.tokens && levelUp(save, g.id));
+}
+
 /** Greedy but human: grab gear once affordable, otherwise the cheapest upgrade. */
-function shop(save: SaveData): number {
+function shop(save: SaveData, gear: boolean): number {
   let bought = 0;
-  for (const i of ITEMS) {
+  for (const i of gear ? ITEMS : []) {
     if (i.rings || save.owned.includes(i.id) || i.unlockFt > save.bestFt) continue;
     const price = itemPrice(i);
     if (price > save.coins) continue;
     save.coins -= price;
     save.owned.push(i.id);
-    const worth = (id: string) => {
-      const m = ITEMS.find((x) => x.id === id)!.mods;
-      return (
-        (m.power ?? 0) * 2 +
-        (m.batSpeed ?? 0) * 2 +
-        (m.aero ?? 0) +
-        (m.bounce ?? 0) +
-        (m.earn ?? 0) +
-        (m.luck ?? 0) * 2 +
-        (m.crit ?? 0) +
-        (m.momentum ?? 0) * 0.4
-      );
-    };
-    if (worth(i.id) > worth(save.equipped[i.slot as Slot])) save.equipped[i.slot as Slot] = i.id;
+    if (worth(i.mods) > wornWorth(save, i.slot)) save.equipped[i.slot] = i.id;
     bought++;
   }
   for (;;) {

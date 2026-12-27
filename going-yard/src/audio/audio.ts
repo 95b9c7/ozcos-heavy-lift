@@ -376,6 +376,75 @@ export class GameAudio {
   deny(): void {
     this.tone(170, 0.14, { type: "square", to: 130, vol: 0.1 });
   }
+  /** A pack caught in flight. Richer for better packs. */
+  packFound(rank: number): void {
+    this.chime(
+      [72, 76, 79, 84, 88].map((n) => n + rank),
+      0.06,
+      0.18,
+    );
+    this.hiss(0.5, { freq: 900, to: 6000, vol: 0.2, q: 1.4, attack: 0.05 });
+    if (rank >= 3) this.tone(98, 0.7, { to: 49, vol: 0.45 });
+  }
+  /** Special abilities of legendary and mythic gear. */
+  unique(id: string): void {
+    if (id === "rubber") return this.boing();
+    if (id === "thunder" || id === "meteorBat") {
+      this.hiss(1.1, { type: "lowpass", freq: 3000, to: 60, vol: 0.8 });
+      this.tone(70, 0.9, { to: 28, vol: 0.9 });
+      return;
+    }
+    this.boost();
+    this.chime(id === "phoenix" ? [67, 74, 79, 86] : [71, 78, 83, 90], 0.07, 0.15);
+  }
+  /** Foil ripping open. */
+  tear(): void {
+    const t = this.ctx?.currentTime ?? 0;
+    for (let i = 0; i < 7; i++)
+      this.hiss(0.07, { freq: 2600 + i * 420, vol: 0.32, q: 1.1, at: t + i * 0.045 });
+    this.hiss(0.4, { type: "highpass", freq: 3000, to: 7000, vol: 0.18, at: t + 0.05 });
+  }
+  /** The hum before a big card turns over. */
+  swell(rank: number, seconds: number): void {
+    const root = rank >= 5 ? 45 : 50;
+    for (const n of rank >= 5 ? [0, 7, 13] : [0, 7, 12])
+      this.tone(hz(root + n), seconds + 0.25, {
+        type: "triangle",
+        to: hz(root + n + 12),
+        vol: 0.13,
+        attack: seconds,
+      });
+  }
+  /** A card turning over, by rarity from 0 to 5. */
+  flip(rank: number): void {
+    this.hiss(0.09, { freq: 1800, to: 3600, vol: 0.28, q: 0.8 });
+    if (rank === 0) return this.tone(330, 0.12, { type: "triangle", vol: 0.16 });
+    if (rank < 4)
+      return this.chime(
+        [
+          [72, 79],
+          [72, 76, 83],
+          [72, 76, 79, 86],
+        ][rank - 1],
+        0.06,
+        0.15,
+      );
+    this.tone(82, 1.1, { to: 41, vol: 0.8 });
+    if (rank === 4) {
+      // Gold: a bright major fanfare with a ring on top.
+      this.chime([67, 72, 76, 79, 84, 88, 91], 0.075, 0.2);
+      this.tone(hz(96), 1.6, { vol: 0.07, attack: 0.3 });
+    } else {
+      // Mythic: slower, wider and a little unearthly.
+      this.chime([57, 64, 71, 75, 80, 87, 92, 99], 0.11, 0.2);
+      this.hiss(2, { freq: 400, to: 7000, vol: 0.2, attack: 0.8, q: 0.7 });
+      this.tone(hz(45), 2.4, { type: "sawtooth", vol: 0.07, attack: 0.5 });
+    }
+  }
+  scrap(): void {
+    this.hiss(0.25, { freq: 2600, to: 700, vol: 0.35 });
+    this.chime([84, 79, 86], 0.05, 0.1);
+  }
   achievement(): void {
     this.chime([72, 76, 79, 84, 79, 84], 0.09, 0.2);
   }

@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { ITEM } from "../config/equipment";
+import { GEAR } from "../config/cards";
+import { type Look, STARTERS } from "../config/equipment";
 import type { Settings } from "../state/save";
 import { BallView } from "./ball";
 import { CameraRig } from "./camera";
@@ -38,6 +39,8 @@ export class Engine {
   readonly stadium: Stadium;
   readonly batter = new Batter("SLUGGER", "7");
   readonly pitcher = new Pitcher("ACE", "99", 0x9a6342, 0x1c1512, false);
+  trailLook: Look = { main: 0xffffff, accent: 0xffffff };
+  hitLook: Look = { main: 0xffffff, accent: 0xffffff, kind: "none" };
   tier = 2;
   private setting: Settings["quality"] = "auto";
   private slow = 0;
@@ -46,6 +49,8 @@ export class Engine {
   private readonly prop = makePropMaterial();
   private readonly focus = new THREE.Vector3();
   private readonly thumbs = new Map<string, HTMLCanvasElement>();
+  /** Canvases waiting for a photo that has not been taken yet. */
+  private readonly waiting = new Map<string, HTMLCanvasElement[]>();
   private readonly queue: string[] = [];
   private studio: {
     scene: THREE.Scene;
@@ -139,17 +144,15 @@ export class Engine {
     this.fx?.setPixelScale(h * this.renderer.getPixelRatio());
   }
 
+  /** Takes card and shop ids, never the ids of single copies: see `outfit()`. */
   dress(equipped: Record<string, string>): void {
     this.batter.dress(equipped as never);
-    this.pitcher.dress({
-      bat: "bat-wood",
-      ball: "ball-std",
-      gloves: "glove-worn",
-      cleats: "cleat-old",
-      uniform: "uni-road",
-      accessory: "acc-none",
-    });
-    this.ball.dress(equipped.ball, ITEM[equipped.ball].look);
+    this.pitcher.dress({ ...STARTERS, uniform: "uni-road" });
+    const trail = GEAR[equipped.trail].look;
+    this.hitLook = GEAR[equipped.impact].look;
+    this.ball.dress(equipped.ball, GEAR[equipped.ball].look);
+    this.trailLook =
+      trail.kind === "ball" ? { main: this.ball.trail, accent: this.ball.trail } : trail;
   }
 
   render(ms: number, time: number, focusX: number, focusY: number): void {
@@ -168,16 +171,23 @@ export class Engine {
 
   // -------------------------------------------------------------- shop photos
 
-  /** A canvas that will show the item's real 3D model. Rendered once, one per frame. */
-  thumb(id: string): HTMLCanvasElement {
-    let cv = this.thumbs.get(id);
-    if (!cv) {
-      cv = document.createElement("canvas");
-      cv.width = cv.height = 208;
-      this.thumbs.set(id, cv);
+  /**
+   * Paints a photo of the item's real 3D model onto `to`, now or as soon as it has been taken.
+   * Each model is photographed once, one per frame.
+   */
+  photo(id: string, to: HTMLCanvasElement): void {
+    to.width = to.height = SHOT;
+    const done = this.thumbs.get(id);
+    if (done) {
+      to.getContext("2d")!.drawImage(done, 0, 0);
+      return;
+    }
+    const line = this.waiting.get(id);
+    if (line) line.push(to);
+    else {
+      this.waiting.set(id, [to]);
       this.queue.push(id);
     }
-    return cv;
   }
 
   private shoot(id: string): void {
@@ -192,11 +202,14 @@ export class Engine {
         scene,
         doll,
         cam: new THREE.PerspectiveCamera(30, 1, 0.01, 50),
-        target: new THREE.WebGLRenderTarget(208, 208, { samples: 4, type: THREE.UnsignedByteType }),
+        target: new THREE.WebGLRenderTarget(SHOT, SHOT, {
+          samples: 4,
+          type: THREE.UnsignedByteType,
+        }),
       };
     }
     const { scene, cam, target, doll } = this.studio;
-    const item = ITEM[id];
+    const item = GEAR[id];
     const temp = new THREE.Group();
     scene.add(temp);
     doll.group.visible = item.slot !== "bat" && item.slot !== "ball";
@@ -214,20 +227,12 @@ export class Engine {
       const b = makeBall(item.look);
       b.rotation.set(0.5, 0.4, 0.3);
       temp.add(b);
-      cam.position.set(0, 0, 4.9);
+      cam.position.set(0, 0, item.look.kind ? 6.4 : 5.4);
       cam.lookAt(0, 0, 0);
     } else {
-      const wear = {
-        bat: "bat-wood",
-        ball: "ball-std",
-        gloves: "glove-worn",
-        cleats: "cleat-old",
-        uniform: "uni-home",
-        accessory: "acc-none",
-        [item.slot]: id,
-      };
-      doll.dress(wear);
-      const cape = item.look.kind === "cape";
+      doll.dress({ ...STARTERS, [item.slot]: id });
+      const cape = item.look.kind === "cape" || item.look.kind === "wings";
+      const head = ["accessory", "helmet", "flair"].includes(item.slot);
       doll.pose(
         {
           hip: [0, 0.74, 0],
@@ -250,10 +255,10 @@ export class Engine {
           : item.slot === "cleats"
             ? [0.9, 0.55, 1.6, 0.12]
             : cape
-              ? [0.9, 1.4, -2.7, 0.95]
-              : item.slot === "accessory"
+              ? [1, 1.4, -3.5, 1.05]
+              : head
                 ? [0.55, 1.62, 2.1, 1.55]
-                : [0.6, 1.25, 3.7, 1];
+                : [0.65, 1.25, 4.3, 0.98];
       cam.position.set(px, py, pz);
       cam.lookAt(0, ty, item.slot === "gloves" ? 0.3 : 0);
     }
@@ -264,26 +269,33 @@ export class Engine {
     r.setClearColor(0x000000, 0);
     r.clear();
     r.render(scene, cam);
-    const px = new Uint8Array(208 * 208 * 4);
-    r.readRenderTargetPixels(target, 0, 0, 208, 208, px);
+    const px = new Uint8Array(SHOT * SHOT * 4);
+    r.readRenderTargetPixels(target, 0, 0, SHOT, SHOT, px);
     r.setRenderTarget(null);
     r.setClearColor(0x000000, 1);
     r.shadowMap.autoUpdate = shadows;
     scene.remove(temp);
-    const g = this.thumbs.get(id)!.getContext("2d")!;
-    const img = g.createImageData(208, 208);
-    for (let y = 0; y < 208; y++)
-      for (let x = 0; x < 208; x++) {
-        const s = ((207 - y) * 208 + x) * 4;
-        const d = (y * 208 + x) * 4;
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = SHOT;
+    this.thumbs.set(id, cv);
+    const g = cv.getContext("2d")!;
+    const img = g.createImageData(SHOT, SHOT);
+    for (let y = 0; y < SHOT; y++)
+      for (let x = 0; x < SHOT; x++) {
+        const s = ((SHOT - 1 - y) * SHOT + x) * 4;
+        const d = (y * SHOT + x) * 4;
         const a = px[s + 3];
         for (let k = 0; k < 3; k++)
           img.data[d + k] = SRGB[a ? Math.min(255, Math.round((px[s + k] * 255) / a)) : 0];
         img.data[d + 3] = a;
       }
     g.putImageData(img, 0, 0);
+    for (const to of this.waiting.get(id) ?? []) to.getContext("2d")!.drawImage(cv, 0, 0);
+    this.waiting.delete(id);
   }
 }
+/** Photo size in pixels. */
+const SHOT = 256;
 /** Render targets hold linear light. Canvases want sRGB. */
 const SRGB = Uint8Array.from({ length: 256 }, (_, i) => {
   const c = i / 255;

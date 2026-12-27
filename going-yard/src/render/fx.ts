@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { Biome } from "../config/biomes";
+import type { Look } from "../config/equipment";
 import { clamp, lerp } from "../core/math";
 
 const MAX = 700;
@@ -247,7 +248,7 @@ export class Effects {
     real: number,
     cam: THREE.Camera,
     ball: { x: number; y: number; z: number; vx: number; vy: number } | null,
-    trailColor: number,
+    trailLook: Look,
     trailWidth: number,
     biome: Biome,
   ): void {
@@ -299,7 +300,8 @@ export class Effects {
       r.mesh.scale.setScalar(r.size * (1 - (1 - t) ** 3) + 0.01);
       r.mesh.material.opacity = (1 - t) * 0.85;
     }
-    this.updateTrail(ball, cam, trailColor, trailWidth, dt);
+    this.updateTrail(ball, cam, trailLook, trailWidth, dt);
+    if (ball && dt > 0) this.shed(ball, trailLook, dt);
     this.updateAmbient(dt, cam, biome);
     this.updateLines(ball, cam);
   }
@@ -307,7 +309,7 @@ export class Effects {
   private updateTrail(
     ball: { x: number; y: number; z: number; vx: number; vy: number } | null,
     cam: THREE.Camera,
-    color: number,
+    look: Look,
     width: number,
     dt: number,
   ): void {
@@ -322,9 +324,15 @@ export class Effects {
     const at = this.trail.geometry.attributes;
     const dir = new THREE.Vector3();
     const side = new THREE.Vector3();
-    c.set(color);
+    // Extra colours run down the length of the ribbon.
+    const tints = (look.colors ?? [look.main]).map((v) => new THREE.Color(v));
+    // Collected trails are solid paint; the ball's own trail is a faint streak of light.
+    const bold = !!look.colors || look.kind === "dust";
+    const mat = this.trail.material as THREE.Material;
+    mat.blending = bold ? THREE.NormalBlending : THREE.AdditiveBlending;
     const speed = Math.hypot(ball.vx, ball.vy);
-    const strength = clamp((speed - 12) / 60, 0, 1);
+    const pace = clamp((speed - 12) / 60, 0, 1);
+    const strength = bold ? Math.min(1, pace * 3) : pace;
     // A fixed length behind the ball, whatever the speed or frame rate, so it never reaches the camera.
     const reach = 4 + strength * 4.5;
     let used = 0;
@@ -341,14 +349,96 @@ export class Effects {
       dir.copy(this.hist[h]).sub(this.hist[h + 1]);
       if (dir.lengthSq() > 1e-8) side.copy(cam.position).sub(p).cross(dir).normalize();
       const t = 1 - i / (this.trailLen - 1);
-      const w = width * t * 0.95;
+      const w = width * (bold ? 0.35 + t * 0.6 : t * 0.95);
       at.position.setXYZ(i * 2, p.x + side.x * w, p.y + side.y * w, p.z + side.z * w);
       at.position.setXYZ(i * 2 + 1, p.x - side.x * w, p.y - side.y * w, p.z - side.z * w);
-      const al = t * 0.75 * strength;
+      const al = (bold ? Math.min(1, t * 2.2) * 0.95 : t * 0.75) * strength;
+      const at_ = Math.min(1, (1 - t) * 2) * (tints.length - 1);
+      const lo = Math.floor(at_);
+      c.lerpColors(tints[lo], tints[Math.min(tints.length - 1, lo + 1)], at_ - lo);
       at.color.setXYZW(i * 2, c.r, c.g, c.b, al);
       at.color.setXYZW(i * 2 + 1, c.r, c.g, c.b, al);
     }
     at.position.needsUpdate = at.color.needsUpdate = true;
+  }
+
+  /** Sparks, dust or stars that fall off the ball. */
+  private shed(
+    ball: { x: number; y: number; z: number; vx: number; vy: number },
+    look: Look,
+    dt: number,
+  ): void {
+    if (!look.kind || look.kind === "ball" || look.kind === "ribbon") return;
+    const speed = Math.hypot(ball.vx, ball.vy);
+    if (speed < 8) return;
+    const rate = look.kind === "stars" ? 55 : look.kind === "sparks" ? 70 : 30;
+    this.owed = Math.min(6, this.owed + rate * dt);
+    while (this.owed >= 1) {
+      this.owed--;
+      const back = Math.random() * 1.5;
+      this.burst(
+        ball.x - (ball.vx / speed) * back,
+        ball.y - (ball.vy / speed) * back + rand(-0.9, 0.9),
+        ball.z + rand(-1.1, 1.1),
+        {
+          n: 1,
+          color: look.colors ?? [look.main, look.accent],
+          speed: look.kind === "dust" ? 1.2 : 3,
+          size:
+            look.kind === "dust" ? 0.55 : look.kind === "stars" ? 0.2 + Math.random() * 0.25 : 0.3,
+          life: look.kind === "stars" ? 1.1 : 0.6,
+          gravity: look.kind === "sparks" ? 6 : 0,
+          carry: 0.82,
+        },
+        ball.vx,
+      );
+    }
+  }
+  private owed = 0;
+
+  /** The cosmetic hit effect, on top of whatever the hit itself shows. `power` runs 0..1. */
+  flourish(look: Look, x: number, y: number, z: number, power: number): void {
+    if (!look.kind || look.kind === "none") return;
+    const colors = look.colors ?? [look.main, look.accent];
+    const n = Math.round(14 + power * 40);
+    const near = { color: colors, carry: 0 };
+    switch (look.kind) {
+      case "puff":
+        this.burst(x, 0.2, z, { ...near, n, speed: 4, up: 2, size: 0.4, life: 0.9, gravity: 1 });
+        break;
+      case "confetti":
+        this.burst(x, y, z, {
+          ...near,
+          n: n + 20,
+          speed: 7,
+          up: 7,
+          size: 0.13,
+          life: 1.8,
+          gravity: 7,
+        });
+        break;
+      case "shards":
+        this.shatter(x, y, z, look.main, Math.round(10 + power * 14), 6);
+        this.burst(x, y, z, { ...near, n, speed: 9, size: 0.1, life: 0.7, gravity: 3 });
+        this.shockwave(x, 0.1, z, 3 + power * 3, look.accent, true, 0.6);
+        break;
+      case "coins":
+        this.burst(x, y, z, { ...near, n, speed: 5, up: 9, size: 0.18, life: 1.4, gravity: 16 });
+        this.shockwave(x, y, z, 2 + power * 2, look.main, false, 0.45);
+        break;
+      case "nova":
+        this.burst(x, y, z, { ...near, n: n + 24, speed: 14, size: 0.16, life: 0.9, gravity: 0 });
+        for (let i = 0; i < 3; i++)
+          this.shockwave(
+            x,
+            y,
+            z,
+            (1.5 + i * 1.6) * (0.6 + power),
+            colors[i + 1],
+            i === 1,
+            0.5 + i * 0.2,
+          );
+    }
   }
 
   private updateAmbient(dt: number, cam: THREE.Camera, b: Biome): void {

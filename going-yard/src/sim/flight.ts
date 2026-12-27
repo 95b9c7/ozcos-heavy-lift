@@ -1,4 +1,6 @@
 import { ABILITY, type AbilityId } from "../config/abilities";
+import type { UniqueId } from "../config/cards";
+import { PICKUP, PICKUPS, type TierId } from "../config/packs";
 import { PHYSICS as P, POWER_BOUNCE as PB } from "../config/balance";
 import { BIOMES } from "../config/biomes";
 import { type ObjectId, SURFACES, type SurfaceId, objectDef } from "../config/objects";
@@ -24,6 +26,8 @@ export interface WorldObject {
   /** Index of the environment it was made for. */
   biome: number;
   spin: number;
+  /** Which pack this is. */
+  tier?: TierId;
 }
 
 export type FlightEvent =
@@ -54,6 +58,8 @@ export type FlightEvent =
   | { t: "tapMiss" }
   | { t: "charge" }
   | { t: "biome"; index: number }
+  | { t: "pack"; tier: TierId; x: number; y: number; z: number }
+  | { t: "unique"; id: UniqueId }
   | { t: "stop" };
 
 export const CHUNK = 48;
@@ -70,6 +76,8 @@ const BAD_LANDING: Partial<Record<ObjectId, number>> = {
   tree: 0.8,
   sandTrap: 0.6,
 };
+/** From here up, there is no ordinary gravity. */
+const FAR = BIOMES.findIndex((b) => b.id === "atmosphere");
 const FREE_ORBS: AbilityId[] = ["rocket", "magnet", "gravity", "superBounce"];
 
 /**
@@ -108,13 +116,19 @@ export class Flight {
   readonly uses = new Map<AbilityId, number>();
   readonly cooldown = new Map<AbilityId, number>();
   /** Remaining seconds of timed effects. */
-  readonly fx = { rocket: 0, gravity: 0, ghost: 0, magnet: 0 };
+  readonly fx = { rocket: 0, gravity: 0, ghost: 0, magnet: 0, float: 0 };
   doubled = false;
   superArmed = false;
   meteor = false;
   /** Launchers used so far. Each one is a little weaker than the last, so attempts always wind down. */
   boosts = 0;
 
+  /** Packs collected so far. They are handed over when the attempt ends. */
+  readonly packs: TierId[] = [];
+  private packsPlaced = 0;
+  private readonly spent = new Set<UniqueId>();
+  /** Separate dice, so packs never change what else the world holds. */
+  private readonly packRng: Rng;
   private readonly rng: Rng;
   private readonly ref: number;
   private uid = 1;
@@ -132,18 +146,38 @@ export class Flight {
     abilities: readonly AbilityId[] = [],
   ) {
     this.rng = new Rng(seed);
+    this.packRng = new Rng(hash2(seed, 0x9ac4));
     this.vx = Math.cos(launch.angle) * launch.speed;
     this.vy = Math.sin(launch.angle) * launch.speed;
     this.vz = launch.side;
     this.spin = launch.spin;
     this.ref = Math.max(24, launch.speed);
     for (const id of abilities) this.uses.set(id, ABILITY[id].charges);
-    if (launch.quality === "perfect" || launch.quality === "legendary")
+    this.charges += stats.charges;
+    if (launch.quality === "perfect" || launch.quality === "legendary") {
       this.addCombo(launch.quality === "legendary" ? 3 : 1);
+      if (this.has("thunder")) this.kick("thunder", 1.1);
+      if (this.once("meteorBat")) this.meteor = true;
+    }
     this.spawnAhead();
     this.direct();
   }
 
+  private has(id: UniqueId): boolean {
+    return this.stats.uniques.has(id);
+  }
+  /** True the first time only. */
+  private once(id: UniqueId): boolean {
+    if (!this.has(id) || this.spent.has(id)) return false;
+    this.spent.add(id);
+    this.events.push({ t: "unique", id });
+    return true;
+  }
+  private kick(id: UniqueId, by: number): void {
+    this.vx *= by;
+    this.vy *= by;
+    this.events.push({ t: "unique", id });
+  }
   get speed(): number {
     return Math.hypot(this.vx, this.vy);
   }
@@ -195,20 +229,21 @@ export class Flight {
   trigger(id: AbilityId, free: boolean): void {
     this.events.push({ t: "ability", id, free });
     this.addCombo(1);
+    const more = 1 + this.stats.boost;
     switch (id) {
       case "rocket":
         this.fx.rocket = ABILITY.rocket.duration;
         this.airborne();
-        this.vy = Math.max(this.vy, 0) + 5 + this.ref * 0.06;
+        this.vy = Math.max(this.vy, 0) + 5 + this.ref * 0.06 * more;
         break;
       case "gravity":
-        this.fx.gravity = ABILITY.gravity.duration;
+        this.fx.gravity = ABILITY.gravity.duration * more;
         break;
       case "ghost":
-        this.fx.ghost = ABILITY.ghost.duration;
+        this.fx.ghost = ABILITY.ghost.duration * more;
         break;
       case "magnet":
-        this.fx.magnet = ABILITY.magnet.duration;
+        this.fx.magnet = ABILITY.magnet.duration * more;
         break;
       case "double":
         this.doubled = true;
@@ -224,8 +259,8 @@ export class Flight {
         break;
       case "secondWind":
         this.airborne();
-        this.vx += 10 + this.ref * 0.2;
-        this.vy = 12 + this.ref * 0.1;
+        this.vx += (10 + this.ref * 0.2) * more;
+        this.vy = 12 + this.ref * 0.1 * more;
         break;
     }
   }
@@ -237,7 +272,7 @@ export class Flight {
     this.time += dt;
     this.sinceBounce += dt;
     this.lock = Math.max(0, this.lock - dt);
-    for (const k of ["rocket", "gravity", "ghost", "magnet"] as const)
+    for (const k of ["rocket", "gravity", "ghost", "magnet", "float"] as const)
       this.fx[k] = Math.max(0, this.fx[k] - dt);
     for (const [id, t] of this.cooldown) this.cooldown.set(id, Math.max(0, t - dt));
 
@@ -246,11 +281,12 @@ export class Flight {
     const dragScale = lerp(BIOMES[a].drag, BIOMES[b].drag, t);
     const fatigue = Math.max(0, this.time - P.fatigueAfter) * 0.2;
 
-    if (this.fx.rocket > 0) this.vx += (24 + this.ref * 0.4) * dt;
+    if (this.fx.rocket > 0) this.vx += (24 + this.ref * 0.4) * (1 + this.stats.boost) * dt;
+
     if (this.rolling) this.roll(dt, fatigue);
     else {
       const v = this.speed;
-      const k = ((P.drag * dragScale) / this.stats.aero) * v + fatigue * 0.02;
+      const k = ((P.drag * dragScale * this.slip()) / this.stats.aero) * v + fatigue * 0.02;
       const g = this.gravity();
       this.vy -= g * dt;
       this.vy += this.spin * P.lift * this.vx * Math.min(1, 40 / this.ref) * g * dt * 0.5;
@@ -286,6 +322,12 @@ export class Flight {
     if (bi > this.furthestBiome) {
       this.furthestBiome = bi;
       this.events.push({ t: "biome", index: bi });
+      if (bi >= FAR && this.has("cosmicSlugger")) {
+        this.events.push({ t: "unique", id: "cosmicSlugger" });
+        this.airborne();
+        this.vx += 4 + this.ref * 0.1;
+        this.vy = Math.max(this.vy, 0) + 7 + this.ref * 0.03;
+      }
     }
     this.maxSpeed = Math.max(this.maxSpeed, this.speed);
     this.maxAltitude = Math.max(this.maxAltitude, this.altitude);
@@ -295,10 +337,17 @@ export class Flight {
     if (this.rolling && this.vx < P.stopSpeed) this.settle();
   }
 
+  private slip(): number {
+    return this.bounces === 0 && this.has("windbreaker") ? 0.75 : 1;
+  }
   private gravity(): number {
     const { a, b, t } = this.mix;
     return (
-      P.gravity * lerp(BIOMES[a].gravity, BIOMES[b].gravity, t) * (this.fx.gravity > 0 ? 0.34 : 1)
+      P.gravity *
+      lerp(BIOMES[a].gravity, BIOMES[b].gravity, t) *
+      this.stats.gravity *
+      (a >= FAR ? this.stats.farGravity : 1) *
+      (this.fx.gravity > 0 ? 0.34 : this.fx.float > 0 ? 0.8 : 1)
     );
   }
 
@@ -315,6 +364,13 @@ export class Flight {
     if ((this.uses.get("secondWind") ?? 0) > 0) {
       this.uses.set("secondWind", 0);
       this.trigger("secondWind", false);
+      return;
+    }
+    if (this.once("phoenix")) {
+      this.airborne();
+      this.vx += 8 + this.ref * 0.15;
+      this.vy = 11 + this.ref * 0.08;
+      this.addCombo(1);
       return;
     }
     this.vx = 0;
@@ -355,19 +411,29 @@ export class Flight {
         loss *= 0.45;
       } else loss = Math.min(0.6, loss * 1.7);
     }
+    if (this.has("rubber") && this.bounces % 3 === 2 && impact > 4) {
+      this.events.push({ t: "unique", id: "rubber" });
+      e = Math.max(e, 0.95);
+      loss = 0;
+    }
+    if (this.bounces === 1 && this.once("gravityBreaker"))
+      this.fx.gravity = Math.max(this.fx.gravity, 4);
+    if (this.has("moonwalk")) this.fx.float = 1;
     this.rolling = false;
     this.sinceBounce = 0;
     this.grace = !this.armed;
     let power = false;
     if (this.meteor) {
       this.meteor = false;
-      this.vy = 26 + impact * 0.5 + this.ref * 0.12;
-      this.vx += 8 + this.ref * 0.14;
+      const more = 1 + this.stats.boost;
+      this.vy = 26 + impact * 0.5 + this.ref * 0.12 * more;
+      this.vx += (8 + this.ref * 0.14) * more;
       power = true;
     } else if (this.superArmed) {
       this.superArmed = false;
-      this.vy = Math.max(30 + this.ref * 0.1, impact * 1.2);
-      this.vx += 5 + this.ref * 0.05;
+      const more = 1 + this.stats.boost;
+      this.vy = Math.max(30 + this.ref * 0.1 * more, impact * 1.2);
+      this.vx += (5 + this.ref * 0.05) * more;
       power = true;
     } else if (this.armed) {
       this.powerBounce(impact);
@@ -482,11 +548,22 @@ export class Flight {
 
   private touch(o: WorldObject): void {
     const d = objectDef(o.id);
-    const r = this.ref;
+    // World boosts strengthen the part of each push that grows with the hit.
+    const r = this.ref * (1 + this.stats.env);
     let smashed = false;
     let good = true;
     if (this.fx.ghost > 0 && d.role === "block") return;
     o.hit = true;
+    if (o.tier) {
+      o.gone = true;
+      this.packs.push(o.tier);
+      this.events.push({ t: "pack", tier: o.tier, x: o.x, y: o.y, z: o.z });
+      return;
+    }
+    if (d.role === "block" && this.once("quantum")) {
+      this.vx *= 1.12;
+      return;
+    }
 
     if (d.role === "pickup") {
       if (o.id === "orb") this.trigger(this.rng.pick(FREE_ORBS), true);
@@ -542,7 +619,7 @@ export class Flight {
     } else {
       // A big enough hit barely notices what it breaks. Nothing ever turns the ball around.
       const heft = clamp(this.vx / 160, 0, 0.6);
-      const keep = d.keep ?? 1;
+      const keep = 1 - (1 - (d.keep ?? 1)) * (1 - this.stats.tough);
       this.vx *= keep + (1 - keep) * heft;
       smashed = d.role === "smash" || this.vx > 26;
       if (o.id === "fence" && this.vx < 9) {
@@ -596,7 +673,7 @@ export class Flight {
       gone: false,
       born: 0,
       biome: biomeIndexAt(x),
-      spin: this.rng.range(0, Math.PI * 2),
+      spin: id === "pack" ? 0 : this.rng.range(0, Math.PI * 2),
     };
     this.objects.push(o);
     return o;
@@ -669,7 +746,7 @@ export class Flight {
     let vy = this.vy;
     const dt = 1 / 30;
     const g = this.gravity();
-    const k = (P.drag * BIOMES[biomeIndexAt(x)].drag) / this.stats.aero;
+    const k = (P.drag * this.slip() * BIOMES[biomeIndexAt(x)].drag) / this.stats.aero;
     const path: [number, number][] = [];
     for (let i = 0; i < 700; i++) {
       const drag = k * Math.hypot(vx, vy) * dt;
@@ -686,6 +763,7 @@ export class Flight {
     const rng = this.rng;
     const start = path.findIndex((p) => p[0] > this.x + near);
     if (start < 0) return;
+    this.placePack(path, start);
     const land = path[path.length - 1];
     const luck = this.stats.luck;
 
@@ -729,10 +807,21 @@ export class Flight {
     }
   }
 
+  /** Now and then a pack drifts onto the ball's path, so finding one never needs extra control. */
+  private placePack(path: readonly [number, number][], start: number): void {
+    const rng = this.packRng;
+    if (this.packsPlaced >= PICKUP.most || !rng.chance(PICKUP.chance)) return;
+    const p = path[start + Math.floor((path.length - start) * rng.range(0.1, 0.6))];
+    if (!p || p[1] < 5) return;
+    this.packsPlaced++;
+    this.add("pack", p[0], p[1], 0).tier = PICKUPS[BIOMES[biomeIndexAt(p[0])].id];
+  }
+
   private clearAround(x: number, r: number): void {
     let w = 0;
     for (const o of this.objects)
-      if (Math.abs(o.x - x) > r || o.id === "fence" || o.y > 14) this.objects[w++] = o;
+      if (Math.abs(o.x - x) > r || o.id === "fence" || o.id === "pack" || o.y > 14)
+        this.objects[w++] = o;
     this.objects.length = w;
   }
 

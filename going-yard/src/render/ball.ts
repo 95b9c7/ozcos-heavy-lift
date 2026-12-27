@@ -27,6 +27,38 @@ function ballTexture(l: Look): THREE.CanvasTexture {
     }
     break;
   }
+  if (l.kind === "rivets" || l.kind === "dimples") {
+    g.fillStyle = l.kind === "rivets" ? "#8d95a8" : "#ffffff66";
+    for (let y = 12; y < 128; y += 20)
+      for (let x = y % 40 === 12 ? 6 : 16; x < 256; x += 21) {
+        g.beginPath();
+        g.arc(x, y, l.kind === "rivets" ? 3.4 : 5, 0, 7);
+        g.fill();
+      }
+  }
+  if (l.kind === "target")
+    for (const x of [64, 192])
+      for (const r of [24, 14, 5]) {
+        g.fillStyle = r === 14 ? css(l.main) : css(l.accent);
+        g.beginPath();
+        g.arc(x, 64, r, 0, 7);
+        g.fill();
+      }
+  if (l.kind === "bands") {
+    // A tangle of rubber bands, like the inside of an old ball.
+    const shades = ["#1f9c5c", "#8dffc0", css(l.accent), "#4be08f"];
+    for (let i = 0; i < 26; i++) {
+      g.strokeStyle = shades[i % 4];
+      g.lineWidth = 4 + (i % 3) * 2;
+      g.beginPath();
+      for (let x = 0; x <= 256; x += 8)
+        g.lineTo(
+          x,
+          64 + Math.sin((x / 256) * Math.PI * 2 * (1 + (i % 2)) + i * 1.7) * (14 + ((i * 13) % 46)),
+        );
+      g.stroke();
+    }
+  }
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -38,6 +70,33 @@ export function makeBall(l: Look): THREE.Mesh {
   const geo = new THREE.SphereGeometry(1, 28, 20);
   const mesh = new THREE.Mesh(geo, m);
   mesh.add(new THREE.Mesh(geo, makeInk(0.09, 0x1b2036, true)));
+  const glow = (color: number, opacity = 1) =>
+    new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity });
+  if (l.kind === "flame")
+    // A crown of fire that trails off one side, like the ball is already moving.
+    for (let i = 0; i < 11; i++) {
+      const t = (i / 11) * Math.PI * 2;
+      const f = new THREE.Mesh(
+        new THREE.ConeGeometry(0.3, 1.1 + (i % 3) * 0.35, 7),
+        glow([0xff5a1e, 0xffa62b, 0xffe08a][i % 3]),
+      );
+      const d = new THREE.Vector3(-0.75, Math.sin(t) * 0.72, Math.cos(t) * 0.72).normalize();
+      f.position.copy(d).multiplyScalar(1.15);
+      f.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
+      mesh.add(f);
+    }
+  if (l.kind === "orbit" || l.kind === "quantum") {
+    const rings = l.kind === "quantum" ? 3 : 1;
+    for (let i = 0; i < rings; i++) {
+      const spin = new THREE.Group();
+      spin.rotation.set(1.2 + i * 1.05, i * 1.05, 0);
+      spin.add(new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.045, 6, 44), glow(l.accent)));
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), glow(0xffffff));
+      dot.position.x = 1.5;
+      spin.add(dot);
+      mesh.add(spin);
+    }
+  }
   return mesh;
 }
 

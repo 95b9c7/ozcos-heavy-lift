@@ -2,7 +2,8 @@ import type { AbilityId } from "./config/abilities";
 import { ABILITY } from "./config/abilities";
 import { PHYSICS, POWER_BOUNCE, TIMING } from "./config/balance";
 import { BIOMES } from "./config/biomes";
-import { ITEM } from "./config/equipment";
+import { GEAR, UNIQUES } from "./config/cards";
+import { PACK, PACK_COLORS, tierRank } from "./config/packs";
 import { SURFACES, objectDef } from "./config/objects";
 import { GameAudio } from "./audio/audio";
 import { clamp, damp, lerp } from "./core/math";
@@ -20,6 +21,7 @@ import {
   classify,
   launchFor,
 } from "./sim/hitting";
+import { outfit } from "./sim/gear";
 import { groundY } from "./sim/terrain";
 import type { AttemptResult, Progress } from "./state/progress";
 import { UI } from "./ui/ui";
@@ -69,7 +71,7 @@ export class Game {
     root: HTMLElement,
   ) {
     this.ui = new UI(root, this);
-    engine.dress(progress.data.equipped);
+    engine.dress(outfit(progress.data));
     engine.setQuality(progress.data.settings.quality);
     this.applySettings();
     engine.rig.camera.position.set(3, 1.4, 1.6);
@@ -80,7 +82,7 @@ export class Game {
       if (e.code === "Space" || e.code === "Enter") {
         e.preventDefault();
         this.audio.unlock();
-        if (this.phase === "home" && !this.ui.panelOpen) this.play();
+        if (this.phase === "home" && !this.ui.busy) this.play();
         else this.tap(e.timeStamp);
       }
     });
@@ -114,7 +116,7 @@ export class Game {
     this.reset();
     this.phase = "home";
     this.engine.rig.set("home");
-    this.engine.dress(this.progress.data.equipped);
+    this.engine.dress(outfit(this.progress.data));
     this.ui.home();
   }
 
@@ -137,7 +139,7 @@ export class Game {
   play(): void {
     const far = this.subject.x > 60;
     this.reset();
-    this.engine.dress(this.progress.data.equipped);
+    this.engine.dress(outfit(this.progress.data));
     this.engine.world.setSeed(this.progress.data.worldSeed);
     this.phase = "pitch";
     // Coming back from miles away, start behind the plate rather than sweeping across the world.
@@ -160,7 +162,11 @@ export class Game {
 
   private onPointer(e: PointerEvent): void {
     this.audio.unlock();
-    if ((e.target as HTMLElement).closest("button,input,textarea,label,.panel,.sheet,.debug,a"))
+    if (
+      (e.target as HTMLElement).closest(
+        "button,input,textarea,select,label,.panel,.sheet,.sheet-over,.opening,.debug,a",
+      )
+    )
       return;
     e.preventDefault();
     this.tap(e.timeStamp);
@@ -217,7 +223,7 @@ export class Game {
     f.x = CONTACT.x;
     f.y = CONTACT.y;
     const { impactFrames, reducedMotion } = p.data.settings;
-    const metal = ITEM[p.data.equipped.bat].look.kind !== "wood";
+    const metal = GEAR[outfit(p.data).bat].look.kind !== "wood";
     if (launch.crit) {
       this.audio.criticalCrack(metal);
       this.buzz([45, 35, 20]);
@@ -257,7 +263,7 @@ export class Game {
     this.engine.batter.swing = TIMING.swingLead;
     this.engine.ball.group.position.set(CONTACT.x, CONTACT.y, CONTACT.z);
     this.engine.ball.group.scale.setScalar(0.125);
-    this.audio.criticalCrack(ITEM[this.progress.data.equipped.bat].look.kind !== "wood");
+    this.audio.criticalCrack(GEAR[outfit(this.progress.data).bat].look.kind !== "wood");
     this.buzz([45, 35, 20]);
     this.held = { hit: null, t: 0 };
     this.engine.impact.start("full");
@@ -290,6 +296,8 @@ export class Game {
       gravity: 5,
       carry: 0,
     });
+    if (this.quality !== "poor")
+      fx.flourish(this.engine.hitLook, f.x, f.y, f.z, big ? 1 : great ? 0.6 : 0.25);
     if (big) {
       fx.shockwave(f.x, f.y, f.z, this.quality === "legendary" ? 7 : 4.5, tint, false, 0.6);
       fx.shockwave(f.x, 0.08, f.z, this.quality === "legendary" ? 11 : 6, 0xffffff, true, 0.7);
@@ -394,7 +402,7 @@ export class Game {
       real,
       this.engine.rig.camera,
       ball,
-      this.engine.ball.trail,
+      this.engine.trailLook,
       0.62,
       biome,
     );
@@ -675,6 +683,49 @@ export class Game {
           0.13,
         );
         break;
+      case "pack": {
+        const p = PACK[e.tier];
+        const color = Number("0x" + PACK_COLORS[e.tier].slice(1));
+        this.ui.pack(e.tier, f.packs.length);
+        this.audio.packFound(tierRank(e.tier));
+        fx.shockwave(e.x, e.y, e.z, 9, color, false, 0.7);
+        fx.shockwave(e.x + f.vx * 0.08, e.y, e.z, 5, 0xffffff, false, 0.5);
+        fx.burst(
+          e.x,
+          e.y,
+          e.z,
+          {
+            n: 60,
+            color: [color, 0xffffff, 0xffd24a],
+            speed: 14,
+            size: 0.36,
+            life: 0.9,
+            gravity: 2,
+          },
+          f.vx,
+        );
+        rig.shake(0.2);
+        this.buzz([15, 30, 40]);
+        this.ui.pop(`${p.short} pack!`, "gold");
+        break;
+      }
+      case "unique": {
+        const u = UNIQUES[e.id];
+        this.ui.pop(u.name, "ability", "#" + u.color.toString(16).padStart(6, "0"));
+        this.audio.unique(e.id);
+        fx.shockwave(f.x + f.vx * 0.05, f.y, f.z, 8, u.color, false, 0.6);
+        fx.shockwave(f.x + f.vx * 0.09, f.y, f.z, 5, 0xffffff, e.id === "rubber", 0.4);
+        fx.burst(
+          f.x,
+          f.y,
+          f.z,
+          { n: 40, color: [u.color, 0xffffff], speed: 13, size: 0.32, life: 0.8, gravity: 0 },
+          f.vx,
+        );
+        if (e.id !== "rubber") rig.shake(0.25);
+        this.buzz(25);
+        break;
+      }
       case "roll":
         stadium.excitement *= 0.8;
         break;

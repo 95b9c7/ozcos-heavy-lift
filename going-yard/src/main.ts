@@ -2,6 +2,7 @@ import "@fontsource/lilita-one/400.css";
 import "@fontsource/barlow-semi-condensed/500.css";
 import "@fontsource/barlow-semi-condensed/700.css";
 import "./ui/styles.css";
+import "./ui/loot.css";
 import { Game } from "./game";
 import { Engine } from "./render/engine";
 import { Progress } from "./state/progress";

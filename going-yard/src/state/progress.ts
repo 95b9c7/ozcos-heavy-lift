@@ -9,6 +9,8 @@ import { type Payout, bulkCost, itemPrice, payout, ringsFor } from "../sim/econo
 import type { Flight } from "../sim/flight";
 import type { Pitch } from "../sim/hitting";
 import { type PlayerStats, computeStats } from "../sim/stats";
+import type { TierId } from "../config/packs";
+import * as loot from "./loot";
 import { type SaveData, type SaveManager, newSave } from "./save";
 
 export interface AttemptResult {
@@ -22,6 +24,10 @@ export interface AttemptResult {
   achievements: AchievementDef[];
   abilities: AbilityId[];
   homeRun: boolean;
+  /** Packs picked up during the flight. */
+  found: TierId[];
+  /** Packs and tokens earned by reaching something. */
+  rewards: loot.Granted[];
 }
 export type BuyAmount = 1 | 10 | "max";
 export const MAX_LOADOUT = 2;
@@ -31,6 +37,37 @@ export class Progress {
   data: SaveData;
   constructor(readonly saves: SaveManager) {
     this.data = saves.load();
+    // Older saves may already have earned some. New players start with none.
+    this.late = loot.claimRewards(this.data);
+    if (this.late.length) this.commit();
+  }
+  /** Rewards handed over when this save was opened. */
+  late: loot.Granted[];
+  /** Swaps in another save, from a code or a reset. */
+  replace(data: SaveData): void {
+    this.data = data;
+    this.late = loot.claimRewards(data);
+    this.commit();
+  }
+  /**
+   * Runs one change to packs, copies or tokens and saves it before anything is shown, so a reload
+   * can neither repeat it nor lose it. Collecting cards can itself earn rewards.
+   */
+  change<T>(fn: (s: SaveData) => T): {
+    result: T;
+    rewards: loot.Granted[];
+    achievements: AchievementDef[];
+  } {
+    const result = fn(this.data);
+    if (!result) return { result, rewards: [], achievements: [] };
+    const won = this.settleRewards();
+    this.commit();
+    return { result, ...won };
+  }
+  /** Achievements can earn packs, so they are always checked first. */
+  private settleRewards() {
+    const achievements = this.checkAchievements();
+    return { achievements, rewards: loot.claimRewards(this.data) };
   }
   get stats(): PlayerStats {
     return computeStats(this.data);
@@ -142,7 +179,8 @@ export class Progress {
     ).map((a) => a.id);
     // Fill empty slots with new abilities, so the first unlock is usable straight away.
     for (const id of abilities) if (d.loadout.length < MAX_LOADOUT) d.loadout.push(id);
-    const achievements = this.checkAchievements();
+    for (const t of f.packs) d.loot.packs[t]++;
+    const { achievements, rewards } = this.settleRewards();
     this.commit();
     return {
       ft,
@@ -155,6 +193,8 @@ export class Progress {
       achievements,
       abilities,
       homeRun,
+      found: [...f.packs],
+      rewards,
     };
   }
 
@@ -179,7 +219,7 @@ export class Progress {
   get pendingRings(): number {
     return ringsFor(this.data.bestFt);
   }
-  /** Resets coins, upgrades, bought gear and the career record. Everything else stays. */
+  /** Resets coins, upgrades, shop gear and the career record. Packs, cards and tokens stay. */
   induct(): boolean {
     if (!this.canInduct) return false;
     const old = this.data;
@@ -202,12 +242,16 @@ export class Progress {
       loadout: old.loadout,
       tutorial: old.tutorial,
       worldSeed: old.worldSeed + 1,
+      loot: old.loot,
       savedAt: 0,
     };
     for (const slot of Object.keys(old.equipped) as (keyof SaveData["equipped"])[])
-      if (owned.includes(old.equipped[slot])) this.data.equipped[slot] = old.equipped[slot];
-    for (const id of earned) this.data.equipped[ITEM[id].slot] = id;
-    this.checkAchievements();
+      if (owned.includes(old.equipped[slot]) || loot.find(old, old.equipped[slot]))
+        this.data.equipped[slot] = old.equipped[slot];
+    for (const id of earned)
+      if (!loot.find(this.data, this.data.equipped[ITEM[id].slot]))
+        this.data.equipped[ITEM[id].slot] = id;
+    this.settleRewards();
     this.commit();
     return true;
   }

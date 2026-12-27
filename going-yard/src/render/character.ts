@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { type Look, ITEM, type Slot } from "../config/equipment";
+import { GEAR } from "../config/cards";
+import type { Look, Slot } from "../config/equipment";
 import { clamp, lerp } from "../core/math";
 import { makeInk, toon } from "./materials";
 
@@ -133,6 +134,27 @@ function jerseyTexture(look: Look, name: string, number: string): THREE.CanvasTe
     g.restore();
     g.fillRect(0, 214, 512, 14);
   }
+  if (look.kind === "chevrons") {
+    g.lineWidth = 16;
+    g.strokeStyle = css(look.accent);
+    for (const y of [112, 146])
+      for (const x of [0, 128, 256, 384]) {
+        g.beginPath();
+        g.moveTo(x, y - 34);
+        g.lineTo(x + 64, y);
+        g.lineTo(x + 128, y - 34);
+        g.stroke();
+      }
+  }
+  if (look.kind === "stars")
+    for (let i = 0; i < 70; i++) {
+      const r = i % 6 ? 1.6 : 4;
+      g.fillStyle = i % 4 ? "#ffffff" : css(look.accent);
+      g.beginPath();
+      g.arc((i * 197) % 512, (i * 83) % 256, r, 0, 7);
+      g.fill();
+      g.fillStyle = css(look.accent);
+    }
   g.fillRect(0, 0, 512, 12);
   // Buttons and piping down the front seam (u = 0 and u = 1).
   g.fillRect(0, 0, 5, 256);
@@ -160,15 +182,17 @@ function jerseyTexture(look: Look, name: string, number: string): THREE.CanvasTe
 export function makeBat(look: Look): THREE.Group {
   const g = new THREE.Group();
   const metal = look.kind !== "wood";
-  const body = metal
-    ? new THREE.MeshPhongMaterial({
-        color: look.main,
-        specular: 0xffffff,
-        shininess: 70,
-        emissive: look.glow ?? 0,
-        emissiveIntensity: look.glow ? 0.25 : 0,
-      })
-    : toon(look.main);
+  const rough = look.kind === "meteor" || look.kind === "galaxy";
+  const body =
+    metal && !rough
+      ? new THREE.MeshPhongMaterial({
+          color: look.main,
+          specular: 0xffffff,
+          shininess: 70,
+          emissive: look.glow ?? 0,
+          emissiveIntensity: look.glow ? 0.25 : 0,
+        })
+      : toon(look.main, look.glow ?? 0);
   const accent = toon(look.accent, look.glow ? look.accent : 0);
   const prof = [
     [0, 0],
@@ -201,6 +225,65 @@ export function makeBat(look: Look): THREE.Group {
   else {
     band(0.66, 0.03, 0.0485);
     band(0.72, 0.012, 0.051);
+  }
+  const stud = (geo: THREE.BufferGeometry, y: number, turn: number, r = 0.052, mat = accent) => {
+    const s = new THREE.Mesh(geo, mat);
+    s.position.set(Math.cos(turn) * r, y, Math.sin(turn) * r);
+    s.rotation.y = -turn;
+    g.add(s);
+    return s;
+  };
+  if (look.kind === "bolt")
+    // A zigzag of lightning down each side of the barrel.
+    for (const side of [0, 1.57, 3.14, 4.71])
+      for (let i = 0; i < 5; i++) {
+        const b = stud(
+          new THREE.BoxGeometry(0.014, 0.085, 0.022),
+          0.58 + i * 0.066,
+          side + (i % 2 ? 0.2 : -0.2),
+          0.05,
+        );
+        b.rotation.set(i % 2 ? 0.75 : -0.75, -side, 0, "YXZ");
+      }
+  if (look.kind === "gold") {
+    for (let i = 0; i < 3; i++) band(0.56 + i * 0.03, 0.012, 0.047);
+    for (let i = 0; i < 6; i++)
+      stud(
+        new THREE.OctahedronGeometry(0.019),
+        0.8,
+        (i / 6) * Math.PI * 2,
+        0.05,
+        toon(0xffffff, 0x554400),
+      );
+    band(0.93, 0.016, 0.047);
+  }
+  if (look.kind === "meteor") {
+    const rock = toon(0x4a2a22);
+    for (let i = 0; i < 16; i++) {
+      const hot = i % 3 === 0;
+      const s = stud(
+        new THREE.IcosahedronGeometry(hot ? 0.02 : 0.03),
+        0.6 + i * 0.021,
+        i * 2.4,
+        0.045,
+        hot ? accent : rock,
+      );
+      s.rotation.set(i, i * 2, 0);
+    }
+  }
+  if (look.kind === "galaxy") {
+    for (let i = 0; i < 26; i++)
+      stud(
+        new THREE.OctahedronGeometry(i % 5 ? 0.0085 : 0.016),
+        0.45 + ((i * 0.137) % 0.47),
+        i * 2.4,
+        0.05,
+        i % 2 ? accent : toon(0xffffff, 0xffffff),
+      );
+    const r = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.01, 6, 26), accent);
+    r.position.y = 0.74;
+    r.rotation.set(Math.PI / 2 + 0.5, 0.2, 0);
+    g.add(r);
   }
   if (look.kind === "plasma") for (let i = 0; i < 4; i++) band(0.58 + i * 0.09, 0.022, 0.054);
   if (look.kind === "rings")
@@ -299,6 +382,8 @@ export class Character {
   private readonly eyes: THREE.Mesh[] = [];
   private readonly helmet: THREE.MeshToonMaterial;
   private readonly extra = new THREE.Group();
+  private readonly lid = new THREE.Group();
+  private readonly back = new THREE.Group();
   private readonly arms: Record<
     "r" | "l",
     { cap: THREE.Mesh; up: Limb; cuff: THREE.Mesh; fore: Limb; hand: THREE.Mesh }
@@ -392,7 +477,8 @@ export class Character {
     this.calmFace.push(mouth);
     this.teeth.visible = false;
     bareTeeth(this.teeth);
-    h.add(nose, mouth, this.teeth, this.extra);
+    h.add(nose, mouth, this.teeth, this.extra, this.lid);
+    this.torso.add(this.back);
 
     const arm = () => ({
       cap: inked(new THREE.SphereGeometry(0.1, 20, 14), white, g),
@@ -437,7 +523,7 @@ export class Character {
     const key = Object.values(o).join();
     if (key === this.outfit) return;
     this.outfit = key;
-    const look = (s: Slot) => ITEM[o[s]].look;
+    const look = (s: Slot) => GEAR[o[s]].look;
     const uni = look("uniform");
     const tex = jerseyTexture(uni, this.name, this.number);
     const shirt = toon(0xffffff, uni.glow ?? 0);
@@ -446,7 +532,9 @@ export class Character {
     const plain = toon(uni.main, uni.glow ?? 0);
     (this.torso.children[1] as THREE.Mesh).material = plain;
     this.pelvis.material = plain;
-    this.helmet.color.set(uni.accent);
+    const helm = look("helmet");
+    this.helmet.color.set(helm.kind === "team" ? uni.accent : helm.main);
+    this.helmet.emissive.set(helm.glow ?? 0);
     const sock = toon(uni.accent);
     const glove = toon(look("gloves").main, look("gloves").glow ?? 0);
     const shoe = toon(look("cleats").main, look("cleats").glow ?? 0);
@@ -471,7 +559,158 @@ export class Character {
     this.extra.clear();
     if (this.cape) this.group.remove(this.cape);
     this.cape = null;
-    if (this.withBat) this.accessorize(look("accessory"));
+    this.lid.clear();
+    this.back.clear();
+    if (this.withBat) {
+      this.accessorize(look("accessory"));
+      this.headgear(helm);
+      this.flair(look("flair"));
+    }
+  }
+
+  /** What sets each helmet apart, built on the shared shell. */
+  private headgear(l: Look): void {
+    const a = toon(l.accent, l.glow ? l.accent : 0);
+    const m = toon(l.main, l.glow ?? 0);
+    const glass = (color: number, opacity: number) =>
+      new THREE.MeshPhongMaterial({
+        color,
+        transparent: true,
+        opacity,
+        shininess: 120,
+        depthWrite: false,
+      });
+    const crest = (from: number, to: number, r: number, mat: THREE.Material) => {
+      for (let i = 0; i < 5; i++) {
+        const t = lerp(from, to, i / 4);
+        const p = inked(new THREE.SphereGeometry(r, 10, 8), mat, this.lid, false);
+        p.position.set(0, 0.035 + Math.cos(t) * 0.3, Math.sin(t) * 0.3);
+        p.scale.set(0.8, 0.6, 1.6);
+        p.rotation.x = t;
+      }
+    };
+    switch (l.kind) {
+      case "ridge":
+        crest(-1, 0.75, 0.052, a);
+        break;
+      case "goggles":
+        for (const s of [-1, 1]) {
+          const rim = inked(new THREE.TorusGeometry(0.07, 0.02, 8, 18), a, this.lid);
+          rim.position.set(s * 0.085, 0.2, 0.235);
+          rim.rotation.x = -0.6;
+          const lens = new THREE.Mesh(new THREE.CircleGeometry(0.07, 18), toon(0x9fe6ff));
+          lens.position.copy(rim.position);
+          lens.rotation.x = -0.6;
+          this.lid.add(lens);
+        }
+        break;
+      case "dome": {
+        const g = new THREE.Mesh(new THREE.SphereGeometry(0.4, 28, 20), glass(0xbfeaff, 0.28));
+        g.position.y = 0.01;
+        const collar = inked(new THREE.TorusGeometry(0.27, 0.035, 8, 26), a, this.lid);
+        collar.position.y = -0.28;
+        collar.rotation.x = Math.PI / 2;
+        this.lid.add(g);
+        break;
+      }
+      case "horns":
+        for (const s of [-1, 1]) {
+          const base = inked(new THREE.CylinderGeometry(0.04, 0.058, 0.13, 10), a, this.lid);
+          base.position.set(s * 0.31, 0.14, 0.02);
+          base.rotation.z = -s * 1.15;
+          const tip = inked(new THREE.ConeGeometry(0.042, 0.19, 10), a, this.lid);
+          tip.position.set(s * 0.385, 0.25, 0.03);
+          tip.rotation.z = -s * 0.12;
+        }
+        break;
+      case "visor": {
+        const v = inked(
+          new THREE.CylinderGeometry(0.285, 0.275, 0.1, 26, 1, true, -1.15, 2.3),
+          toon(l.accent, 0x5a2400, THREE.DoubleSide),
+          this.lid,
+          false,
+        );
+        v.position.y = 0.02;
+        crest(-0.9, 0.5, 0.03, a);
+        break;
+      }
+      case "fin": {
+        const tail = inked(new THREE.ConeGeometry(0.2, 0.42, 18), m, this.lid);
+        tail.position.set(0, 0.15, -0.28);
+        tail.rotation.x = -Math.PI / 2 - 0.32;
+        crest(-0.9, 0.7, 0.034, a);
+        break;
+      }
+      case "ring": {
+        const r = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.035, 4, 40), a);
+        r.scale.z = 0.5;
+        r.position.y = 0.17;
+        r.rotation.set(Math.PI / 2 - 0.22, 0.2, 0);
+        this.lid.add(r);
+      }
+    }
+  }
+
+  private flair(l: Look): void {
+    const m = toon(l.main, l.glow ?? 0);
+    const on = (geo: THREE.BufferGeometry, x: number, y: number, z: number, ink = true) => {
+      const p = inked(geo, m, this.lid, ink);
+      p.position.set(x, y, z);
+      return p;
+    };
+    switch (l.kind) {
+      case "eyeblack":
+        for (const s of [-1, 1]) {
+          const p = on(new THREE.BoxGeometry(0.085, 0.026, 0.02), s * 0.1, -0.062, 0.236, false);
+          p.rotation.set(0.25, s * 0.42, 0);
+        }
+        break;
+      case "stache":
+        for (const s of [-1, 1]) {
+          const p = on(new THREE.SphereGeometry(0.045, 12, 8), s * 0.048, -0.088, 0.256);
+          p.scale.set(1.5, 0.6, 0.6);
+          p.rotation.z = -s * 0.32;
+        }
+        break;
+      case "gum": {
+        const p = on(new THREE.SphereGeometry(0.105, 18, 14), 0.01, -0.105, 0.34);
+        const shine = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), toon(0xffffff));
+        shine.position.set(-0.04, 0.045, 0.08);
+        p.add(shine);
+        break;
+      }
+      case "beard":
+        for (let i = 0; i < 9; i++) {
+          const t = -1.25 + (i / 8) * 2.5;
+          const drop = 0.05 + Math.cos(t) * 0.05;
+          const p = on(
+            new THREE.SphereGeometry(0.075, 10, 8),
+            Math.sin(t) * 0.225,
+            -0.13 - drop,
+            Math.cos(t) * 0.2,
+          );
+          p.scale.y = 1.35;
+        }
+        break;
+      case "wings":
+        for (const s of [-1, 1])
+          for (let i = 0; i < 4; i++) {
+            const p = inked(
+              new THREE.SphereGeometry(0.1, 12, 8),
+              i ? m : toon(l.accent),
+              this.back,
+            );
+            const len = 2.3 + i * 0.75;
+            p.scale.set(0.42, len, 0.22);
+            const t = 0.5 + i * 0.3;
+            p.position.set(
+              s * (0.1 + Math.sin(t) * len * 0.09),
+              0.12 + Math.cos(t) * len * 0.07,
+              -0.29,
+            );
+            p.rotation.z = -s * t;
+          }
+    }
   }
 
   private accessorize(l: Look): void {

@@ -910,6 +910,40 @@ export const OBJECT_MODELS: Record<string, Make> = {
       .cyl(1.05, 1.05, 0.34, 0, -0.17, 0, 0xf7b52c, 18, { glow: 0.3, rz: 0 })
       .cyl(0.78, 0.78, 0.4, 0, -0.2, 0, 0xffe08a, 16, { glow: 0.45 })
       .box(0.28, 0.44, 0.9, 0, -0.22, 0, 0xf08a1c, { glow: 0.3 }),
+  ...Object.fromEntries(
+    (
+      [
+        ["rookie", 0xc9a06a, 0xe8edf4, 0xd8322f],
+        ["minor", 0x1f9a4e, 0xb6ffca, 0xffffff],
+        ["major", 0x1f58c8, 0xaed4ff, 0xffffff],
+        ["allstar", 0x8038d0, 0xf0b8ff, 0xffd24a],
+        ["hof", 0x16161c, 0xf2b52a, 0xf2b52a],
+        ["cosmic", 0x20105a, 0x7df9ff, 0xff8af0],
+      ] as const
+    ).map(([id, wrap, trim, mark]) => [
+      "pack-" + id,
+      () => {
+        const b = B()
+          .box(2.7, 3.5, 0.5, 0, -1.75, 0, wrap, { glow: 0.25 })
+          .box(2.74, 0.7, 0.54, 0, -0.2, 0, trim, { glow: 0.45 })
+          .box(2.5, 0.34, 0.16, 0, 1.75, 0, trim, { glow: 0.45 })
+          .box(2.5, 0.34, 0.16, 0, -2.09, 0, trim, { glow: 0.45 })
+          .torus(2.5, 0.14, 0, 0, 0, trim, { glow: 0.9 }, 26);
+        for (const s of [-1, 1])
+          b.ball(0.78, 0, 0.15, s * 0.16, 0xfffaf0, { s: [1, 1, 0.4], glow: 0.3 }, 14).torus(
+            0.5,
+            0.05,
+            0,
+            0.15,
+            s * 0.45,
+            mark,
+            { glow: 0.5 },
+            14,
+          );
+        return b;
+      },
+    ]),
+  ),
   gem: () =>
     B()
       .gem(1.7, 0, 0, 0, 0x37e0f0, { s: [1, 1.25, 1], glow: 0.5 })

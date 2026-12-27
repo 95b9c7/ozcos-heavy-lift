@@ -129,7 +129,8 @@ export interface Launch {
 
 export function launchFor(quality: Quality, error: number, s: PlayerStats, rng: Rng): Launch {
   const q = QUALITY[quality];
-  const crit = rng.chance(Math.min(0.95, s.crit * q.crit));
+  const eagle = s.uniques.has("hawkeye") && (quality === "perfect" || quality === "legendary");
+  const crit = rng.chance(Math.min(0.95, s.crit * q.crit * (eagle ? 2 : 1)));
   const raw = q.angle + clamp(rng.gauss(), -2, 2) * q.spread;
   const angle = lerp(raw, IDEAL_ANGLE, s.control);
   return {

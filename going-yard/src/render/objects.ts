@@ -27,6 +27,7 @@ export class ObjectsView {
       if (w.gone || w.id === "fence") continue;
       let model: string = w.id;
       const biome = BIOMES[w.biome];
+      if (w.tier) model = "pack-" + w.tier;
       if (w.id === "tree" && biome.id === "mountains") model = "treeSnow";
       const drop = MODEL_DROP[w.id] ?? 0;
       const pop = Math.min(1, w.born / 0.35);
@@ -48,6 +49,12 @@ export class ObjectsView {
           o.rotation.z = w.id === "coin" ? time * 3.4 + w.x * 0.12 + Math.PI / 2 : 0;
           if (w.id === "gem") o.rotation.y = time * 2.4;
           y += Math.sin(time * 3 + w.x * 0.3) * 0.15;
+          break;
+        case "pack":
+          o.rotation.set(0, time * 2.6, 0.12);
+          s *= 1.15 + Math.sin(time * 6) * 0.05;
+          sy = s;
+          y += Math.sin(time * 2.4 + w.x) * 0.3;
           break;
         case "orb":
           o.rotation.set(time * 1.4, time * 2, 0);

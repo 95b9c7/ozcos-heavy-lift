@@ -45,6 +45,7 @@ export const OBJECTS = {
   coin: o("pickup", 1, 1, 1, ""),
   gem: o("pickup", 1.5, 1.5, 2, "Jackpot"),
   orb: o("pickup", 1.8, 1.8, 2.4, "Power orb"),
+  pack: o("pickup", 2, 2.4, 3, "Pack"),
   // destructibles
   crates: o("smash", 1.6, 1.6, 2, "Smash", { keep: 0.95, debris: 0xc98a4b }),
   car: o("smash", 2.4, 0.95, 1.4, "Fender bender", { keep: 0.92, debris: 0xf4c542, speed: 11 }),

@@ -17,10 +17,11 @@ npm run build:single # one self-contained HTML file in dist-single/ (no offline 
 | Check                       | What it covers                                                    |
 | --------------------------- | ----------------------------------------------------------------- |
 | `npm run typecheck`         | Types                                                             |
-| `npm test`                  | Physics, world generation, economy, saves, prestige, item balance |
+| `npm test`                  | Physics, world generation, economy, saves, prestige, items, packs |
 | `npm run test:e2e`          | A real attempt, purchase and reload in Chromium (build first)     |
 | `node e2e/play.mjs offline` | Second launch with no network                                     |
 | `node e2e/play.mjs sizes`   | Small phone to tablet layouts                                     |
+| `node e2e/play.mjs packs`   | Opens a pack, reloads mid-reveal, equips a card                   |
 | `npm run sim`               | Bot careers at three skill levels, for tuning the economy         |
 
 ## Stack
@@ -71,25 +72,45 @@ src/game.ts  connects them and owns the frame loop
 Change `src/config` and never the logic. `balance.ts` holds physics, timing windows, payouts and
 prestige. Run `npm run sim` afterwards. It prints distance and income by attempt, and when each
 place is first reached. The current target is roughly 1,000,000 ft after 90 to 110 attempts for a
-regular player, and sooner for a sharp one.
+regular player who ignores packs, and sooner for a sharp one.
+
+## Dugout Packs
+
+Packs hold collectible gear with random modifiers. They are earned by hitting (places, awards, every
+ten hits, inductions, packs caught in flight) or bought with coins. There is no real-money purchase.
+
+- **Tables:** `src/config/packs.ts` has the tiers, odds, guarantees, modifier ranges, caps, token costs,
+  pickups and rewards. `src/config/cards.ts` has the 55 cards, six sets and special abilities.
+  `configProblems()` checks them, including that each tier's odds total 100%.
+- **Rolls:** `src/sim/gear.ts`. Contents are rolled and saved before the opening scene starts, so a
+  reload cannot change or lose them. The dice are saved too, so importing an old save gives the same
+  next pull.
+- **Spending:** `src/state/loot.ts` buys, opens, dismantles, levels, merges, polishes, rerolls and
+  crafts. Every card can be crafted directly for a fixed token price once its tier is unlocked.
+- **Ceilings:** pack stats taper towards `CAPS`, so no mix of cards breaks the physics.
+- **Tuning:** `npx tsx tools/simulate-loot.ts` compares measured odds with the tables and plays four
+  bot styles. `npx tsx tools/compare-builds.ts` compares the six sets. A regular player reaches
+  1,000,000 ft around attempt 95 without packs, 58 with the free ones and 38 when buying more.
+  Golden Glove earns the most, Power Hitter suits accurate hitters, and Cosmic, the last and rarest
+  set, flies furthest late on.
 
 ## Hall of Fame
 
 Unlocks at 1,000,000 ft and is always optional.
 
 - **Resets:** coins, upgrades, shop gear and the career record.
-- **Keeps:** rings, all-time record, achievements and their gear, lifetime stats, settings.
+- **Keeps:** packs, cards, tokens, rings, all-time record, achievements and their gear, lifetime stats, settings.
 - **Gives:** rings (permanent earnings and power), exclusive gear, and a fresh world layout.
 
 ## Status
 
-Built: all 16 places, 10 upgrades, six gear slots, eight power-ups, combos, achievements, Hall of
+Built: all 16 places, 10 upgrades, seven gear slots, Dugout Packs with crafting and a binder, eight power-ups, combos, achievements, Hall of
 Fame, audio, PWA and offline play.
 
 Not built:
 
 - Exclusive environments and extra upgrade categories as Hall of Fame rewards.
-- Daily challenges, leaderboards, crafting, skill trees, seasonal events, customization, ghost replay
+- Daily challenges, leaderboards, skill trees, seasonal events, customization, ghost replay
   and offline training. These were deferred in the brief.
 
 Not yet verified: frame rate, haptics and sound on physical phones. See
