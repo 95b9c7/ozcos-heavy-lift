@@ -2,6 +2,7 @@ import type { Biome } from "../config/biomes";
 import type { SurfaceId } from "../config/objects";
 import { clamp } from "../core/math";
 import type { Quality } from "../sim/hitting";
+import { Band } from "./music";
 
 const PENTA = [0, 2, 4, 7, 9];
 const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
@@ -18,14 +19,11 @@ export class GameAudio {
   private punch!: GainNode;
   private noise!: AudioBuffer;
   private wind!: { gain: GainNode; filter: BiquadFilterNode };
-  private bed!: { gain: GainNode; filter: BiquadFilterNode };
   private crowdBed!: GainNode;
   private volumes = { music: 0.6, sfx: 0.9 };
-  private step = 0;
   private nextNote = 0;
   private timer = 0;
-  private mood: Biome["mood"] = [0, 0.8];
-  private intensity = 0;
+  private band!: Band;
   private coinRun = 0;
   private lastCoin = 0;
 
@@ -67,9 +65,9 @@ export class GameAudio {
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     this.wind = this.loop("bandpass", 500, 0.8);
-    this.bed = this.loop("lowpass", 300, 0.5);
     this.crowdBed = this.loop("bandpass", 900, 0.6).gain;
     this.setVolumes(this.volumes.music, this.volumes.sfx);
+    this.band = new Band(c, this.music, this.noise);
     this.nextNote = c.currentTime + 0.1;
     this.timer = window.setInterval(() => this.schedule(), 60);
     void c.resume();
@@ -78,7 +76,7 @@ export class GameAudio {
   setVolumes(music: number, sfx: number): void {
     this.volumes = { music, sfx };
     if (!this.ctx) return;
-    this.music.gain.setTargetAtTime(music * 0.34, this.ctx.currentTime, 0.05);
+    this.music.gain.setTargetAtTime(music * 0.72, this.ctx.currentTime, 0.05);
     this.sfx.gain.setTargetAtTime(sfx * 0.8, this.ctx.currentTime, 0.02);
     this.punch.gain.setTargetAtTime(sfx * 0.42, this.ctx.currentTime, 0.02);
   }
@@ -178,6 +176,13 @@ export class GameAudio {
     this.tone(150, 0.16, { to: 60, vol: 0.5 });
   }
   crack(q: Quality, metal: boolean): void {
+    if (this.ctx) {
+      // The band ducks for a moment so contact always cuts through.
+      const t = this.ctx.currentTime;
+      this.musicDuck.gain.cancelScheduledValues(t);
+      this.musicDuck.gain.setTargetAtTime(0.25, t, 0.005);
+      this.musicDuck.gain.setTargetAtTime(1, t + 0.18, 0.25);
+    }
     const p = {
       miss: 0,
       poor: 0.45,
@@ -277,8 +282,20 @@ export class GameAudio {
     const g = this.crowdBed.gain;
     const t = this.ctx.currentTime;
     g.cancelScheduledValues(t);
-    g.setTargetAtTime(0.42 * level, t, 0.12);
+    g.setTargetAtTime(0.13 * level, t, 0.12);
     g.setTargetAtTime(0, t + 0.9 + level, 0.7);
+    // Voices, so a cheer sounds like people rather than static.
+    for (let i = 0; i < 9 * level; i++) {
+      const f = 260 + Math.random() * 420;
+      const at = t + Math.random() * 0.25;
+      this.tone(f, 0.5 + level * 0.7, {
+        type: "sawtooth",
+        at,
+        to: f * 1.25,
+        vol: 0.016,
+        attack: 0.12,
+      });
+    }
     if (level > 0.8)
       for (let i = 0; i < 4; i++)
         this.tone(900 + Math.random() * 700, 0.35, {
@@ -376,84 +393,23 @@ export class GameAudio {
     this.tone(hz(72 + (i % 12)), 0.03, { type: "square", vol: 0.03 });
   }
 
-  /** Continuous sound: wind from speed, and a quiet bed for the place. */
+  /** Wind for fast flight only, kept under the music, and the tune that suits the place. */
   air(speed: number, b: Biome, playing: boolean): void {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    const v = playing ? clamp(speed / 160, 0, 1) : 0;
-    const space = b.stars === 1;
-    this.wind.gain.gain.setTargetAtTime(v * (space ? 0.1 : 0.32), t, 0.15);
-    this.wind.filter.frequency.setTargetAtTime(350 + v * 1500, t, 0.15);
-    const [freq, vol] = b.water
-      ? [700, 0.1]
-      : space
-        ? [120, 0.16]
-        : b.surface === "concrete" && b.id !== "highway"
-          ? [220, 0.13]
-          : [420, 0.05];
-    this.bed.gain.gain.setTargetAtTime(vol, t, 0.8);
-    this.bed.filter.frequency.setTargetAtTime(freq, t, 0.8);
-    this.mood = b.mood;
-    this.intensity = playing ? 0.55 + v * 0.45 : 0.25;
+    const v = playing ? clamp((speed - 40) / 160, 0, 1) : 0;
+    this.wind.gain.gain.setTargetAtTime(b.stars === 1 ? 0 : v * 0.07, t, 0.15);
+    this.wind.filter.frequency.setTargetAtTime(350 + v * 900, t, 0.15);
+    const [key, bright] = b.mood;
+    this.band.want = { song: bright > 0.5 ? "ballpark" : "stars", key, energy: playing ? 1 : 0 };
   }
 
-  // -------------------------------------------------------------------- music
-
-  /** A small generative band: drums, bass, chords and a melody that follow the environment. */
+  /** Queues music slightly ahead of time, so a slow frame never makes it stumble. */
   private schedule(): void {
     const c = this.ctx;
     if (!c || c.state !== "running") return;
     if (this.nextNote < c.currentTime) this.nextNote = c.currentTime + 0.05;
-    const beat = 60 / 116 / 4;
-    while (this.nextNote < c.currentTime + 0.18) {
-      if (this.volumes.music > 0.01) this.playStep(this.step, this.nextNote);
-      this.step = (this.step + 1) % 128;
-      this.nextNote += beat * (this.step % 2 ? 1.12 : 0.88);
-    }
-  }
-  private playStep(s: number, t: number): void {
-    const [key, bright] = this.mood;
-    const bar = Math.floor(s / 16);
-    const i = s % 16;
-    const major = bright > 0.52;
-    const chords = major ? [0, 5, 9, 7, 0, 4, 5, 7] : [0, 8, 3, 10, 0, 5, 8, 10];
-    const root = 36 + key + chords[bar];
-    const minor = major ? [9, 4].includes(chords[bar]) : [0, 5].includes(chords[bar]);
-    const triad = [0, minor ? 3 : 4, 7, 12];
-    const out = this.music;
-    const k = this.intensity;
-    if (k > 0.4) {
-      if (i % 8 === 0 || (i === 10 && bar % 2))
-        this.tone(130, 0.16, { to: 42, vol: 0.75 * k, at: t, out });
-      if (i % 8 === 4) this.hiss(0.13, { freq: 1900, vol: 0.4 * k, at: t, out });
-      if (i % 2 === 0)
-        this.hiss(0.035, {
-          type: "highpass",
-          freq: 7500,
-          vol: (i % 4 ? 0.2 : 0.1) * k,
-          at: t,
-          out,
-        });
-    }
-    if ([0, 3, 6, 10, 12].includes(i))
-      this.tone(hz(root + (i === 10 ? 7 : i === 6 ? 12 : 0)), 0.22, {
-        type: "triangle",
-        vol: 0.5,
-        at: t,
-        out,
-      });
-    if ([2, 6, 11, 14].includes(i))
-      for (const n of triad.slice(0, 3))
-        this.tone(hz(root + 24 + n), 0.16, { type: "triangle", vol: 0.1, at: t, out });
-    const line = [0, -1, 2, -1, 3, -1, 2, 1, -1, 0, -1, 2, -1, 3, 1, -1];
-    const pick = line[(i + bar * 5) % 16];
-    if (pick >= 0 && (bar % 4 !== 3 || i < 10) && (k > 0.4 || i % 4 === 0))
-      this.tone(hz(root + 36 + triad[pick]), 0.3, {
-        type: bright > 0.7 ? "square" : "sine",
-        vol: bright > 0.7 ? 0.05 : 0.14,
-        at: t,
-        out,
-      });
+    while (this.nextNote < c.currentTime + 0.3) this.nextNote = this.band.play(this.nextNote);
   }
   dispose(): void {
     clearInterval(this.timer);
