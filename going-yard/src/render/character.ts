@@ -213,6 +213,73 @@ export function makeBat(look: Look): THREE.Group {
   return g;
 }
 
+/** A wide grin wrapped onto the front of the head, built from strips that follow its curve. */
+function bareTeeth(to: THREE.Group): void {
+  const w = 0.168;
+  const top = (t: number) => -0.058 - 0.13 * t * (1 - t);
+  const bot = (t: number) => -0.066 - 0.56 * t * (1 - t);
+  const strip = (
+    name: string,
+    mat: THREE.Material,
+    r: number,
+    point: (u: number, v: number) => [number, number],
+    nx: number,
+    ny: number,
+  ) => {
+    const g = new THREE.PlaneGeometry(1, 1, nx, ny);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const [x, y] = point(p.getX(i) + 0.5, p.getY(i) + 0.5);
+      p.setXYZ(i, x, y, Math.sqrt(Math.max(0, r * r - x * x - y * y)));
+    }
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, mat);
+    m.name = name;
+    to.add(m);
+  };
+  const enamel = toon(0xffffff);
+  const gap = toon(0x14121c);
+  const at = (t: number, v: number): [number, number] => [
+    (t - 0.5) * 2 * w,
+    bot(t) + (top(t) - bot(t)) * v,
+  ];
+  strip(
+    "gum",
+    gap,
+    0.27,
+    (u, v) => {
+      const [x, y] = at(u, v);
+      return [x * 1.07, y + (v - 0.5) * 0.026];
+    },
+    24,
+    4,
+  );
+  strip("tooth", enamel, 0.2735, at, 24, 4);
+  for (let i = 1; i < 8; i++)
+    strip(
+      "gum",
+      gap,
+      0.277,
+      (u, v) => {
+        const [x, y] = at(i / 8, v);
+        return [x + (u - 0.5) * 0.007, y];
+      },
+      1,
+      4,
+    );
+  strip(
+    "gum",
+    gap,
+    0.277,
+    (u, v) => {
+      const [x, y] = at(u, 0.5);
+      return [x, y + (v - 0.5) * 0.007];
+    },
+    24,
+    1,
+  );
+}
+
 export type Outfit = Record<Slot, string>;
 
 /**
@@ -224,7 +291,12 @@ export class Character {
   private readonly skin: THREE.Material;
   readonly torso: THREE.Mesh;
   private readonly pelvis: THREE.Mesh;
-  private readonly head = new THREE.Group();
+  readonly head = new THREE.Group();
+  /** Bared teeth, shown only in the critical-hit shots. */
+  private readonly teeth = new THREE.Group();
+  private readonly calmFace: THREE.Object3D[] = [];
+  private readonly brows: THREE.Mesh[] = [];
+  private readonly eyes: THREE.Mesh[] = [];
   private readonly helmet: THREE.MeshToonMaterial;
   private readonly extra = new THREE.Group();
   private readonly arms: Record<
@@ -305,6 +377,9 @@ export class Character {
       const brow = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.022, 0.03), hairM);
       brow.position.set(s * 0.092, 0.088, 0.243);
       brow.rotation.z = -s * 0.16;
+      this.brows.push(brow);
+      this.eyes.push(sclera);
+      this.calmFace.push(pupil);
       const ear = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), this.skin);
       ear.position.set(s * 0.26, -0.02, 0);
       h.add(sclera, pupil, brow, ear);
@@ -314,7 +389,10 @@ export class Character {
     const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.011, 6, 12, Math.PI), eyeM);
     mouth.position.set(0.012, -0.095, 0.238);
     mouth.rotation.z = Math.PI + 0.12;
-    h.add(nose, mouth, this.extra);
+    this.calmFace.push(mouth);
+    this.teeth.visible = false;
+    bareTeeth(this.teeth);
+    h.add(nose, mouth, this.teeth, this.extra);
 
     const arm = () => ({
       cap: inked(new THREE.SphereGeometry(0.1, 20, 14), white, g),
@@ -337,6 +415,22 @@ export class Character {
     };
     this.legs = { r: leg(), l: leg() };
     g.add(this.batPivot);
+  }
+
+  /** Swaps the friendly face for a snarl: teeth out, brows down, eyes narrowed. */
+  setFury(on: boolean): void {
+    this.teeth.visible = on;
+    for (const o of this.calmFace) o.visible = !on;
+    this.brows.forEach((b, i) => {
+      const s = i ? 1 : -1;
+      b.rotation.z = s * (on ? 0.5 : -0.16);
+      b.position.y = on ? 0.066 : 0.088;
+      b.scale.set(on ? 1.5 : 1, on ? 1.7 : 1, 1);
+    });
+    this.eyes.forEach((e, i) => {
+      e.scale.set(on ? 0.95 : 0.85, on ? 0.3 : 1.1, 0.5);
+      e.rotation.z = on ? (i ? 0.42 : -0.42) : 0;
+    });
   }
 
   dress(o: Outfit): void {

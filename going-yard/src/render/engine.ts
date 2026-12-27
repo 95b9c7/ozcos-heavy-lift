@@ -3,7 +3,7 @@ import { ITEM } from "../config/equipment";
 import type { Settings } from "../state/save";
 import { BallView } from "./ball";
 import { CameraRig } from "./camera";
-import { Batter, Character, INK, Pitcher, makeBat } from "./character";
+import { Batter, Character, Pitcher, makeBat } from "./character";
 import { ImpactFrames } from "./impact";
 import { Effects } from "./fx";
 import { makePropMaterial, uTime } from "./materials";
@@ -33,7 +33,7 @@ export class Engine {
   readonly world: World;
   readonly objects: ObjectsView;
   readonly fx: Effects;
-  readonly impact: ImpactFrames;
+  readonly impact = new ImpactFrames();
   readonly ball: BallView;
   readonly stadium: Stadium;
   readonly batter = new Batter("SLUGGER", "7");
@@ -45,9 +45,6 @@ export class Engine {
   private frameMs = 16;
   private readonly prop = makePropMaterial();
   private readonly focus = new THREE.Vector3();
-  private readonly inkBody = new THREE.MeshBasicMaterial({ color: 0x090a10, fog: false });
-  private readonly inkEye = new THREE.MeshBasicMaterial({ color: 0xff2136, fog: false });
-  private readonly inkCam = new THREE.PerspectiveCamera(50, 0.5, 0.1, 50);
   private readonly thumbs = new Map<string, HTMLCanvasElement>();
   private readonly queue: string[] = [];
   private studio: {
@@ -69,7 +66,6 @@ export class Engine {
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     host.appendChild(this.renderer.domElement);
-    this.impact = new ImpactFrames(host);
     this.world = new World(this.scene, this.prop, seed);
     this.objects = new ObjectsView(this.scene, this.prop);
     this.fx = new Effects(this.scene);
@@ -82,10 +78,9 @@ export class Engine {
     this.pitcher.group.position.set(18.4, 0.24, 0);
     this.pitcher.group.rotation.y = Math.PI;
     this.scene.add(this.stadium.group, this.batter.group, this.pitcher.group);
-    this.inkCam.position.set(3.3, 0.35, 0.1);
-    this.inkCam.lookAt(0.3, 0.98, -0.52);
     this.applyTier(2);
     this.resize();
+    this.impact.warm(this.renderer);
     new ResizeObserver(() => this.resize()).observe(host);
   }
 
@@ -165,42 +160,10 @@ export class Engine {
     const near = focusX < 190;
     this.stadium.group.visible = near;
     this.batter.group.visible = this.pitcher.group.visible = focusX < 60;
-    const panel = this.impact.panel;
-    if (panel === "stance") this.renderInked();
-    // The other panels cover the whole screen, so the frozen world behind them can wait.
-    else if (!panel) this.renderer.render(this.scene, this.rig.camera);
+    if (this.impact.shot)
+      this.impact.render(this.renderer, this.scene, this.batter, this.ball.group, this.rig.camera);
+    else this.renderer.render(this.scene, this.rig.camera);
     if (this.queue.length) this.shoot(this.queue.shift()!);
-  }
-
-  /** The batter alone, in solid black with glowing outlines, wearing whatever is equipped. */
-  private renderInked(): void {
-    const { scene, inkCam: cam } = this;
-    const hidden = scene.children.filter((c) => c.visible && c !== this.batter.group);
-    for (const c of hidden) c.visible = false;
-    const worn: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [];
-    this.batter.group.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (!m.isMesh || m.material === INK) return;
-      worn.push([m, m.material]);
-      m.material = m.name === "eye" ? this.inkEye : this.inkBody;
-    });
-    const line = INK.color.getHex();
-    const fog = scene.fog;
-    const back = scene.background;
-    const shadows = this.renderer.shadowMap.autoUpdate;
-    INK.color.set(0x9ed8c6);
-    scene.fog = null;
-    scene.background = this.inkBody.color;
-    this.renderer.shadowMap.autoUpdate = false;
-    cam.aspect = this.rig.camera.aspect;
-    cam.updateProjectionMatrix();
-    this.renderer.render(scene, cam);
-    this.renderer.shadowMap.autoUpdate = shadows;
-    scene.background = back;
-    scene.fog = fog;
-    INK.color.set(line);
-    for (const [m, mat] of worn) m.material = mat;
-    for (const c of hidden) c.visible = true;
   }
 
   // -------------------------------------------------------------- shop photos

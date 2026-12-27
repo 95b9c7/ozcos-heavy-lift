@@ -224,6 +224,8 @@ export class Game {
     } else this.audio.crack(this.quality, metal);
     if (launch.crit && impactFrames && !reducedMotion) {
       // Time stops on the crack. The hit itself lands when the last panel clears.
+      // A late frame can leave the swing short, so put the bat exactly on the ball.
+      this.engine.batter.swing = TIMING.swingLead;
       this.held = { hit: { launch, flight: f }, t: 0 };
       const big = this.quality === "perfect" || this.quality === "legendary";
       this.engine.impact.start(big ? "full" : "quick");
@@ -253,6 +255,8 @@ export class Game {
   previewCritical(): void {
     if (this.phase !== "home" || this.held) return;
     this.engine.batter.swing = TIMING.swingLead;
+    this.engine.ball.group.position.set(CONTACT.x, CONTACT.y, CONTACT.z);
+    this.engine.ball.group.scale.setScalar(0.125);
     this.audio.criticalCrack(ITEM[this.progress.data.equipped.bat].look.kind !== "wood");
     this.buzz([45, 35, 20]);
     this.held = { hit: null, t: 0 };

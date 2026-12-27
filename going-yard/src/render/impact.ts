@@ -1,9 +1,9 @@
-import { Rng } from "../core/rng";
+import * as THREE from "three";
+import { type Batter, INK } from "./character";
 
-type G = CanvasRenderingContext2D;
-type PanelId = "stance" | "strike" | "glare" | "grin" | "wide" | "laugh" | "orb" | "sketch";
+export type ShotId = "invert" | "smash" | "glare" | "grin" | "smear" | "hero" | "sun" | "lines";
 export interface Cut {
-  id: PanelId;
+  id: ShotId;
   /** Seconds on screen. */
   hold: number;
   /** Mostly light or mostly dark. Keeps the flash count honest (see the test). */
@@ -12,60 +12,337 @@ export interface Cut {
 
 /**
  * Critical-hit cut-ins. Full-screen light/dark swings can trigger seizures, so a sequence never
- * makes more than three in a second: the dark panels run together and the light ones are kept apart.
+ * makes more than three in a second: the dark shots run together and the light ones are kept apart.
  */
 export const CUTS: Record<"full" | "quick", Cut[]> = {
   full: [
-    { id: "stance", hold: 0.11, light: false },
-    { id: "strike", hold: 0.12, light: true },
-    { id: "glare", hold: 0.085, light: false },
-    { id: "grin", hold: 0.085, light: false },
-    { id: "wide", hold: 0.085, light: false },
-    { id: "laugh", hold: 0.1, light: false },
-    { id: "orb", hold: 0.11, light: false },
-    { id: "sketch", hold: 0.09, light: true },
+    { id: "invert", hold: 0.09, light: false },
+    { id: "smash", hold: 0.13, light: true },
+    { id: "glare", hold: 0.1, light: false },
+    { id: "grin", hold: 0.1, light: false },
+    { id: "smear", hold: 0.07, light: false },
+    { id: "hero", hold: 0.13, light: false },
+    { id: "sun", hold: 0.1, light: false },
+    { id: "lines", hold: 0.09, light: true },
   ],
   quick: [
-    { id: "strike", hold: 0.1, light: true },
-    { id: "grin", hold: 0.08, light: false },
-    { id: "laugh", hold: 0.09, light: false },
-    { id: "sketch", hold: 0.08, light: true },
+    { id: "smash", hold: 0.1, light: true },
+    { id: "glare", hold: 0.08, light: false },
+    { id: "hero", hold: 0.1, light: false },
+    { id: "lines", hold: 0.08, light: true },
   ],
 };
 export const cutLength = (c: Cut[]) => c.reduce((s, p) => s + p.hold, 0);
 
-const INK = "#090a10";
-const PAPER = "#f6f4ee";
-const MINT = "#9ed8c6";
-const DEEP = "#2f6f66";
-const PLUM = "#7b3a55";
-const PINK = "#f2a8bf";
-const RED = "#ff2136";
-const TAU = Math.PI * 2;
+/** How one shot is inked. Lengths are in screen widths. */
+interface Style {
+  ink: number;
+  paper: number;
+  accent: number;
+  /** 1 for a black background, 0 for white. */
+  dark: number;
+  /** Shade above which the model is left as paper. */
+  cut: number;
+  /** How far the dry brush drags every edge away from the impact. */
+  drag: number;
+  /** Bristle marks where light meets shadow. */
+  rough: number;
+  line: number;
+  /** 0..1, how much of the background the speed strokes fill. */
+  rays: number;
+  glow?: number;
+  smear?: number;
+  hatch?: number;
+  splash?: number;
+  /** Radius of the white burst behind the impact. */
+  burst?: number;
+}
+const BLACK = 0x07070c;
+const WHITE = 0xf7f5f0;
+const RED = 0xff1f2e;
+const base = { ink: BLACK, paper: WHITE, accent: RED };
+const STYLE: Record<ShotId, Style> = {
+  invert: {
+    ...base,
+    dark: 1,
+    cut: 0.62,
+    drag: 0.05,
+    rough: 0.5,
+    line: 0.005,
+    rays: 0.5,
+    burst: 0.1,
+  },
+  smash: {
+    ...base,
+    accent: 0xf5821f,
+    dark: 0,
+    cut: 0.5,
+    drag: 0.07,
+    rough: 0.55,
+    line: 0.009,
+    rays: 0.55,
+    splash: 1,
+  },
+  glare: { ...base, dark: 1, cut: 0.6, drag: 0.045, rough: 0.5, line: 0.007, rays: 0.55 },
+  grin: {
+    ...base,
+    paper: 0xfff0dc,
+    dark: 1,
+    cut: 0.64,
+    drag: 0.06,
+    rough: 0.6,
+    line: 0.008,
+    rays: 0.3,
+    glow: 1,
+  },
+  smear: {
+    ...base,
+    dark: 1,
+    cut: 0.62,
+    drag: 0.02,
+    rough: 0.4,
+    line: 0.01,
+    rays: 0.3,
+    smear: 0.1,
+  },
+  hero: {
+    ...base,
+    paper: 0xf3e2b8,
+    ink: 0x0a0d18,
+    dark: 1,
+    cut: 0.5,
+    drag: 0.035,
+    rough: 0.4,
+    line: 0.006,
+    rays: 0.36,
+  },
+  sun: {
+    ...base,
+    dark: 1,
+    cut: 0.55,
+    drag: 0.05,
+    rough: 0.5,
+    line: 0.006,
+    rays: 0.62,
+    burst: 0.27,
+  },
+  lines: {
+    ...base,
+    dark: 0,
+    cut: 0.3,
+    drag: 0.03,
+    rough: 0.2,
+    line: 0.005,
+    rays: 0.28,
+    hatch: 0.34,
+  },
+};
 
-/** Draws and times the panels on one canvas laid over the 3D view. */
+const FULLSCREEN = /* glsl */ `
+varying vec2 vUv;
+void main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }`;
+
+/** First pass: what the ink needs to know about the model. Shade, part, distance, coverage. */
+const SHEET_VERTEX = /* glsl */ `
+varying vec3 vN;
+varying vec2 vUv;
+varying float vD;
+void main() {
+  vUv = uv;
+  vN = normalize( mat3( modelMatrix ) * normal );
+  vec4 mv = modelViewMatrix * vec4( position, 1.0 );
+  vD = -mv.z;
+  gl_Position = projectionMatrix * mv;
+}`;
+const SHEET_FRAGMENT = /* glsl */ `
+uniform float tone; uniform float part; uniform float cover; uniform float flatTone;
+uniform vec3 light; uniform sampler2D map; uniform float hasMap;
+varying vec3 vN; varying vec2 vUv; varying float vD;
+void main() {
+  float lit = dot( normalize( vN ), light ) * 0.5 + 0.5;
+  float t = tone;
+  if ( hasMap > 0.5 ) t *= mix( 0.3, 1.0, smoothstep( 0.2, 0.8, texture2D( map, vUv ).g ) );
+  gl_FragColor = vec4( mix( lit * ( 0.3 + 0.95 * t ), tone, flatTone ), part, vD, cover );
+}`;
+
+/** Second pass: redraws that sheet as brush ink, with every stroke pulled away from the impact. */
+const INK_FRAGMENT = /* glsl */ `
+uniform sampler2D sheet;
+uniform vec2 size; uniform vec2 hit; uniform float seed;
+uniform vec3 ink; uniform vec3 paper; uniform vec3 accent;
+uniform float dark, cut, drag, rough, line, rays, glow, smear, hatch, splash, burst;
+varying vec2 vUv;
+
+float h3( vec3 p ) {
+  p = fract( p * vec3( 0.1031, 0.1030, 0.0973 ) );
+  p += dot( p, p.yxz + 33.33 );
+  return fract( ( p.x + p.y ) * p.z );
+}
+float n3( vec3 p ) {
+  vec3 i = floor( p ), f = fract( p );
+  f = f * f * ( 3.0 - 2.0 * f );
+  return mix(
+    mix( mix( h3( i ), h3( i + vec3( 1, 0, 0 ) ), f.x ), mix( h3( i + vec3( 0, 1, 0 ) ), h3( i + vec3( 1, 1, 0 ) ), f.x ), f.y ),
+    mix( mix( h3( i + vec3( 0, 0, 1 ) ), h3( i + vec3( 1, 0, 1 ) ), f.x ), mix( h3( i + vec3( 0, 1, 1 ) ), h3( i + vec3( 1, 1, 1 ) ), f.x ), f.y ), f.z );
+}
+vec4 look( vec2 p ) { return texture2D( sheet, p / size + 0.5 ); }
+
+/** Returns paper (1) or ink (0), and in y whether this is a glowing eye. */
+vec2 stroke( vec2 p ) {
+  vec2 d = p - hit;
+  float r = length( d );
+  vec2 dir = d / max( r, 1e-4 );
+  // Bristles: fine across the stroke and long along it.
+  // A distant focus spreads them out, so pack them tighter to keep the same brush.
+  float pack = max( 1.0, length( hit ) * 1.9 );
+  float broad = n3( vec3( dir * 13.0 * pack, r * 1.7 + seed ) );
+  float fine = n3( vec3( dir * 58.0 * pack, r * 3.1 + seed * 1.7 ) );
+  float hair = n3( vec3( dir * 150.0 * pack, r * 5.0 - seed ) );
+  vec2 pull = dir * ( ( broad - 0.5 ) * 0.8 + ( fine - 0.5 ) ) * drag;
+  // Only the silhouette is torn up. Inside it the drawing stays readable.
+  vec2 q = p + pull * 0.16;
+  if ( ( look( p + pull ).a < 0.25 ) != ( look( q ).a < 0.25 ) ) q = p + pull;
+  if ( smear > 0.0 ) {
+    float c = n3( vec3( p.x * 46.0, seed, 0.0 ) ) - 0.5 + ( n3( vec3( p.x * 150.0, seed, 4.0 ) ) - 0.5 ) * 0.5;
+    q = p + vec2( 0.0, c * smear );
+  }
+  vec4 g = look( q );
+  float v;
+  if ( g.a < 0.25 ) {
+    float t = broad * 0.5 + fine * 0.38 + hair * 0.12;
+    float reach = smoothstep( 0.12, 0.95, r );
+    float on = step( mix( 0.93, 0.8 - rays * 0.52, reach ), t );
+    v = dark > 0.5 ? on : 1.0 - on;
+    if ( burst > 0.0 && r < burst * ( 0.82 + fine * 0.5 + pow( hair, 5.0 ) * 1.2 ) ) v = 1.0;
+  } else {
+    float s = g.r + ( fine - 0.5 ) * rough + ( hair - 0.5 ) * rough * 0.6;
+    v = step( cut, s );
+    if ( hatch > 0.0 && g.r > cut - 0.1 && g.r < cut + hatch )
+      v = step( 0.34, abs( fract( ( p.x * 0.8 + p.y ) * 58.0 + broad * 1.4 ) - 0.5 ) * 2.0 * ( 0.45 + ( g.r - cut ) / hatch ) + 0.1 );
+  }
+  // Contours: heavier and lighter along their length, like a loaded brush running dry.
+  float w = line * ( 0.45 + broad * 1.5 );
+  float outer = 0.0, inner = 0.0;
+  for ( int i = 0; i < 6; i++ ) {
+    float a = float( i ) * 1.0472 + 0.3;
+    vec4 o = look( q + vec2( cos( a ), sin( a ) ) * w );
+    if ( ( o.a < 0.25 ) != ( g.a < 0.25 ) ) outer = 1.0;
+    else if ( g.a > 0.25 && ( abs( o.g - g.g ) > 0.004 || abs( o.b - g.b ) > 0.13 ) ) inner = 1.0;
+  }
+  if ( fine + hair * 0.5 > 0.32 ) {
+    if ( outer > 0.5 ) v = dark;
+    else if ( inner > 0.5 ) v = g.r < cut - 0.08 ? 1.0 : 0.0;
+  }
+  return vec2( v, step( 0.9, g.a ) );
+}
+
+void main() {
+  vec2 px = size / vec2( textureSize( sheet, 0 ) );
+  vec2 p = ( vUv - 0.5 ) * size;
+  vec2 s = ( stroke( p + px * vec2( 0.25, 0.12 ) ) + stroke( p - px * vec2( 0.25, 0.12 ) ) ) * 0.5;
+  // Paper greys a little toward the corners, like a photographed animation cel.
+  vec3 sheetTone = paper * ( 1.0 - 0.16 * dot( vUv - 0.5, vUv - 0.5 ) * 2.0 );
+  vec3 col = mix( ink, sheetTone, s.x );
+
+  float halo = 0.0, eye = 0.0;
+  for ( int i = 0; i < 18; i++ ) {
+    float k = ( float( i ) + 0.5 ) / 18.0;
+    float a = float( i ) * 2.39996;
+    vec2 o = vec2( cos( a ), sin( a ) ) * sqrt( k );
+    eye += step( 0.9, look( p + o * 0.034 ).a ) * ( 1.0 - k * 0.8 );
+    if ( glow > 0.0 ) {
+      vec4 g = look( p + o * 0.075 );
+      halo += step( 0.25, g.a ) * smoothstep( cut - 0.12, cut + 0.12, g.r );
+    }
+  }
+  halo /= 18.0;
+  // White-hot paper, burning through orange to red at its edges.
+  vec3 fire = mix( accent * vec3( 0.75, 0.3, 0.3 ), vec3( 1.0, 0.5, 0.18 ), smoothstep( 0.35, 0.8, halo ) );
+  col = mix( col, mix( ink, fire, smoothstep( 0.04, 0.55, halo ) ), glow * ( 1.0 - s.x ) * 0.92 );
+  col = mix( col, vec3( 1.0, 0.72, 0.42 ), glow * s.x * ( 1.0 - smoothstep( 0.35, 0.75, halo ) ) );
+  col = mix( col, accent, clamp( eye / 5.0, 0.0, 0.9 ) * ( 1.0 - s.y ) );
+  col = mix( col, mix( accent, vec3( 1.0, 0.86, 0.8 ), smoothstep( 5.0, 9.5, eye ) ), s.y );
+
+  if ( splash > 0.0 ) {
+    // One loaded flick of coloured ink across the point of contact.
+    vec2 d = p - hit;
+    float r = length( d );
+    vec2 dir = d / max( r, 1e-4 );
+    float n = n3( vec3( dir * 7.0, seed ) );
+    float m = n3( vec3( dir * 26.0, seed + 3.0 ) );
+    float blot = step( r, 0.05 + 0.33 * pow( n, 3.5 ) + 0.2 * pow( m, 6.0 ) );
+    float hole = step( 0.6, n3( vec3( p * 19.0, seed ) ) );
+    vec2 e = mat2( 0.97, 0.24, -0.24, 0.97 ) * d;
+    float ring = abs( length( e * vec2( 3.4, 1.0 ) ) - 0.4 );
+    float arc = step( ring, 0.03 * smoothstep( -0.45, 0.3, e.y ) * ( 0.4 + m ) ) * step( 0.24, m );
+    vec2 cell = floor( p * 17.0 );
+    vec2 at = ( cell + 0.2 + 0.6 * vec2( h3( vec3( cell, seed ) ), h3( vec3( cell, seed + 9.0 ) ) ) ) / 17.0;
+    float dots = step( 0.86, h3( vec3( cell, seed + 5.0 ) ) ) * step( length( p - at ), 0.011 ) * step( r, 0.55 );
+    col = mix( col, accent, max( blot * ( 1.0 - hole ), max( arc, dots ) ) );
+  }
+  gl_FragColor = vec4( col, 1.0 );
+}`;
+
+/**
+ * Freezes the real batter at contact and redraws them in brush ink from a run of camera angles.
+ * Nothing here is a picture: whatever the player is wearing and swinging is what gets inked.
+ */
 export class ImpactFrames {
-  private readonly canvas = document.createElement("canvas");
-  private readonly g = this.canvas.getContext("2d")!;
   private cuts: Cut[] = [];
   private t = 0;
-  private drawn = "";
   private seed = 1;
+  private target: THREE.WebGLRenderTarget | null = null;
+  private readonly cam = new THREE.PerspectiveCamera(50, 0.5, 0.02, 60);
+  private readonly sheets = new WeakMap<THREE.Material, THREE.ShaderMaterial>();
+  private parts = 0;
+  private readonly inkPass: THREE.ShaderMaterial;
+  private readonly quad = new THREE.Scene();
+  private readonly flatCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private readonly light = new THREE.Vector3(0.6, 0.62, 0.5).normalize();
+  private readonly blank = new THREE.Texture();
 
-  constructor(private readonly host: HTMLElement) {
-    this.canvas.className = "impact";
-    this.canvas.hidden = true;
-    host.append(this.canvas);
+  constructor() {
+    const u = (v: number) => ({ value: v });
+    this.inkPass = new THREE.ShaderMaterial({
+      vertexShader: FULLSCREEN,
+      fragmentShader: INK_FRAGMENT,
+      depthTest: false,
+      depthWrite: false,
+      uniforms: {
+        sheet: { value: null },
+        size: { value: new THREE.Vector2(1, 2) },
+        hit: { value: new THREE.Vector2() },
+        seed: u(1),
+        ink: { value: new THREE.Color() },
+        paper: { value: new THREE.Color() },
+        accent: { value: new THREE.Color() },
+        ...Object.fromEntries(
+          "dark cut drag rough line rays glow smear hatch splash burst"
+            .split(" ")
+            .map((k) => [k, u(0)]),
+        ),
+      },
+    });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.inkPass);
+    m.frustumCulled = false;
+    this.quad.add(m);
   }
 
-  get active(): boolean {
-    return this.cuts.length > 0;
+  /** Compiles the shaders up front, so the first critical hit does not stutter. */
+  warm(renderer: THREE.WebGLRenderer): void {
+    const m = new THREE.Mesh(
+      new THREE.BufferGeometry(),
+      this.sheetFor(new THREE.MeshToonMaterial(), ""),
+    );
+    this.quad.add(m);
+    renderer.compile(this.quad, this.flatCam);
+    this.quad.remove(m);
   }
-  /** The first panel lets the inked 3D batter show through. */
-  get panel(): PanelId | null {
+
+  get shot(): Cut | null {
     let t = this.t;
     for (const c of this.cuts) {
-      if (t < c.hold) return c.id;
+      if (t < c.hold) return c;
       t -= c.hold;
     }
     return null;
@@ -74,602 +351,195 @@ export class ImpactFrames {
   start(kind: keyof typeof CUTS): void {
     this.cuts = CUTS[kind];
     this.t = 0;
-    this.drawn = "";
-    this.seed = (this.seed * 48271 + 11) % 2147483647;
-    const w = this.host.clientWidth || 390;
-    const h = this.host.clientHeight || 844;
-    const k = Math.min(window.devicePixelRatio || 1, 2, 1100 / w);
-    this.canvas.width = Math.round(w * k);
-    this.canvas.height = Math.round(h * k);
-    this.canvas.hidden = false;
-    this.draw();
+    this.seed = (this.seed * 1.37 + 3.1) % 53;
   }
-
   stop(): void {
     this.cuts = [];
-    this.canvas.hidden = true;
   }
-
-  /** Returns false once the last panel has been held. */
+  /** Returns false once the last shot has been held. */
   update(dt: number): boolean {
     this.t += dt;
-    if (!this.panel) {
-      this.stop();
-      return false;
-    }
-    this.draw();
-    return true;
+    if (this.shot) return true;
+    this.stop();
+    return false;
   }
 
-  private draw(): void {
-    // Every panel is redrawn once while held, so its lines boil like hand-inked animation.
-    let t = this.t;
-    let i = 0;
-    while (i < this.cuts.length && t >= this.cuts[i].hold) t -= this.cuts[i++].hold;
-    const cut = this.cuts[i];
+  /** Aims the camera for a shot. All but the first and last ride on the model itself. */
+  private aim(
+    id: ShotId,
+    batter: Batter,
+    ball: THREE.Object3D,
+    game: THREE.PerspectiveCamera,
+  ): void {
+    const cam = this.cam;
+    const head = batter.head.getWorldPosition(new THREE.Vector3());
+    const to = (x: number, y: number, z: number) =>
+      batter.head.localToWorld(new THREE.Vector3(x, y, z));
+    const b = ball.position;
+    cam.up.set(0, 1, 0);
+    let roll = 0;
+    if (id === "invert" || id === "lines") {
+      cam.position.copy(game.position);
+      cam.quaternion.copy(game.quaternion);
+      // Punch in on the same view the player was just looking at.
+      cam.fov = game.fov * (id === "invert" ? 0.7 : 0.72);
+      cam.lookAt(b.clone().lerp(head, 0.66));
+      return;
+    }
+    if (id === "smash") {
+      cam.position.set(b.x - 0.02, b.y + 0.42, b.z + 0.92);
+      cam.lookAt(b.x - 0.1, b.y + 0.04, b.z - 0.3);
+      cam.fov = 58;
+      roll = 0.3;
+    } else if (id === "glare") {
+      cam.position.copy(to(0.34, -0.2, 1.4));
+      cam.lookAt(to(0, 0.03, 0.1));
+      cam.fov = 46;
+      roll = 0.14;
+    } else if (id === "grin" || id === "smear") {
+      cam.position.copy(to(-0.14, -0.2, 0.98));
+      cam.lookAt(to(0, -0.03, 0.1));
+      cam.fov = id === "grin" ? 44 : 50;
+      roll = -0.12;
+    } else if (id === "hero") {
+      cam.position.set(2.3, 0.18, 0.75);
+      cam.lookAt(0.32, 1.0, -0.62);
+      cam.fov = 52;
+      roll = 0.16;
+    } else {
+      // The ball fills the sky with the batter behind it.
+      cam.position.set(b.x + 1.5, b.y - 0.45, b.z + 0.5);
+      cam.lookAt(b.x - 0.3, b.y + 0.02, b.z - 0.52);
+      cam.fov = 58;
+      roll = -0.1;
+    }
+    cam.rotateZ(roll);
+  }
+
+  render(
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    batter: Batter,
+    ball: THREE.Object3D,
+    game: THREE.PerspectiveCamera,
+  ): void {
+    const cut = this.shot;
     if (!cut) return;
+    const { cam } = this;
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+    if (!this.target)
+      this.target = new THREE.WebGLRenderTarget(size.x, size.y, {
+        type: THREE.HalfFloatType,
+        minFilter: THREE.NearestFilter,
+        magFilter: THREE.NearestFilter,
+      });
+    this.target.setSize(size.x, size.y);
+
+    // Two drawings per shot, the second pushed in, so the lines boil and the frame lurches.
+    let t = this.t;
+    for (const c of this.cuts) {
+      if (c === cut) break;
+      t -= c.hold;
+    }
     const beat = t > cut.hold * 0.5 ? 1 : 0;
-    const key = `${i}.${beat}`;
-    if (key === this.drawn) return;
-    this.drawn = key;
-    paint(this.g, cut.id, beat, new Rng(this.seed + i * 977 + beat * 131));
-  }
-}
+    this.aim(cut.id, batter, ball, game);
+    cam.aspect = size.x / size.y;
+    cam.zoom = 1 + beat * 0.09;
+    cam.updateProjectionMatrix();
 
-/** Draws one panel to fill the canvas. `beat` pushes in slightly on the second drawing. */
-export function paint(g: G, id: PanelId, beat: number, r: Rng): void {
-  const { width: W, height: H } = g.canvas;
-  g.setTransform(1, 0, 0, 1, 0, 0);
-  g.clearRect(0, 0, W, H);
-  const u = Math.min(W, H * 0.66);
-  const zoom = 1 + beat * 0.06;
-  g.translate(W / 2, H / 2);
-  g.scale(u * zoom, u * zoom);
-  // From here the origin is the centre of the screen and 1 is about one screen width.
-  const ex = W / u / 2;
-  const ey = H / u / 2;
-  g.lineCap = g.lineJoin = "round";
-  if (id === "stance") stance(g, r, ex, ey);
-  else if (id === "strike") strike(g, r, ex, ey);
-  else if (id === "orb") orb(g, r, ex, ey, true);
-  else if (id === "sketch") orb(g, r, ex, ey, false);
-  else {
-    fill(g, INK, ex, ey);
-    const [size, y, open, tilt] = {
-      glare: [0.3, -0.02, 0, -0.1],
-      grin: [0.46, -0.16, 0.05, 0.07],
-      wide: [0.68, -0.34, 0.1, -0.05],
-      laugh: [0.6, -0.27, 1, 0.1],
-    }[id];
-    mane(g, r, size, y, ex, ey);
-    face(g, r, size, y, open, tilt);
-  }
-}
+    // Pass 1: the model alone, as data.
+    const hidden: THREE.Object3D[] = [];
+    const hide = (o: THREE.Object3D) => {
+      if (o.visible) hidden.push(o);
+      o.visible = false;
+    };
+    for (const c of scene.children) if (c !== batter.group && c !== ball) hide(c);
+    const worn: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [];
+    batter.setFury(true);
+    const shown = ball.visible;
+    const round = ball.scale.x;
+    ball.visible = true;
+    // The ball flattens against the barrel.
+    if (cut.id === "smash") ball.scale.set(round * 0.68, round * 1.16, round * 1.16);
+    for (const root of [batter.group, ball])
+      root.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        const mat = m.material as THREE.Material;
+        const back = mat.side === THREE.BackSide;
+        if (mat === INK || back || mat.transparent) return hide(m);
+        worn.push([m, mat]);
+        m.material = this.sheetFor(mat, m.name);
+      });
+    const { background, fog } = scene;
+    const shadows = renderer.shadowMap.autoUpdate;
+    scene.background = null;
+    scene.fog = null;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.setRenderTarget(this.target);
+    renderer.setClearColor(0x000000, 0);
+    renderer.clear();
+    renderer.render(scene, cam);
+    renderer.setRenderTarget(null);
+    renderer.shadowMap.autoUpdate = shadows;
+    scene.background = background;
+    scene.fog = fog;
+    for (const [m, mat] of worn) m.material = mat;
+    for (const o of hidden) o.visible = true;
+    batter.setFury(false);
+    ball.visible = shown;
+    ball.scale.setScalar(round);
 
-const fill = (g: G, c: string, ex: number, ey: number) => {
-  g.fillStyle = c;
-  g.fillRect(-ex, -ey, ex * 2, ey * 2);
-};
-
-/** A brush stroke along a curve: swells and tapers, with a slightly shaky edge. */
-function brush(
-  g: G,
-  r: Rng,
-  color: string,
-  w: number,
-  [x0, y0, cx, cy, x1, y1]: [number, number, number, number, number, number],
-  shape: "both" | "in" | "out" = "both",
-): void {
-  const n = 12;
-  const left: [number, number][] = [];
-  const right: [number, number][] = [];
-  for (let i = 0; i <= n; i++) {
-    const t = i / n;
-    const a = (1 - t) ** 2;
-    const b = 2 * t * (1 - t);
-    const c = t * t;
-    const x = a * x0 + b * cx + c * x1;
-    const y = a * y0 + b * cy + c * y1;
-    const dx = (1 - t) * (cx - x0) + t * (x1 - cx);
-    const dy = (1 - t) * (cy - y0) + t * (y1 - cy);
-    const d = Math.hypot(dx, dy) || 1;
-    const p = shape === "both" ? Math.sin(Math.PI * t) ** 0.7 : shape === "in" ? t : 1 - t;
-    const h = (w / 2) * p * r.range(0.8, 1.15);
-    left.push([x - (dy / d) * h, y + (dx / d) * h]);
-    right.push([x + (dy / d) * h, y - (dx / d) * h]);
-  }
-  g.fillStyle = color;
-  g.beginPath();
-  for (const [x, y] of left) g.lineTo(x, y);
-  for (const [x, y] of right.reverse()) g.lineTo(x, y);
-  g.closePath();
-  g.fill();
-}
-
-function star(g: G, x: number, y: number, size: number, color: string): void {
-  g.fillStyle = color;
-  g.beginPath();
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * TAU;
-    const d = i % 2 ? size * 0.12 : size;
-    g.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d);
-  }
-  g.closePath();
-  g.fill();
-}
-
-/** Glints over the inked 3D batter, which is drawn by the engine underneath. */
-function stance(g: G, r: Rng, ex: number, ey: number): void {
-  // Where the engine's ink camera sees bat meet ball.
-  const x = -0.34;
-  const y = -0.065;
-  g.fillStyle = PINK;
-  for (const [cx, cy, w] of [
-    [x, y, 0.012],
-    [0.2, -0.5, 0.005],
-    [0.4, 0.42, 0.004],
-  ]) {
-    g.fillRect(-ex, cy - w / 2, ex * 2, w);
-    g.fillRect(cx - w / 2, -ey, w, ey * 2);
-  }
-  star(g, x, y, 0.27, PAPER);
-  star(g, x, y, 0.15, RED);
-  for (let i = 0; i < 7; i++)
-    star(g, r.range(-ex, ex), r.range(-ey * 0.85, -ey * 0.1), r.range(0.025, 0.06), PINK);
-  for (let i = 0; i < 16; i++) {
-    const a = r.range(0, TAU);
-    const d = r.range(0.24, 0.32);
-    const e = d + r.range(0.1, 0.5);
-    const c = [Math.cos(a), Math.sin(a)];
-    brush(
-      g,
-      r,
-      MINT,
-      0.012,
-      [x + c[0] * d, y + c[1] * d, x + c[0] * d, y + c[1] * d, x + c[0] * e, y + c[1] * e],
-      "out",
-    );
-  }
-}
-
-/** The barrel splitting the ball. */
-function strike(g: G, r: Rng, ex: number, ey: number): void {
-  fill(g, MINT, ex, ey);
-  const px = 0.06;
-  const py = -0.08;
-  // Ink rushing in from the edges.
-  for (let i = 0; i < 44; i++) {
-    const a = (i / 44) * TAU + r.range(-0.05, 0.05);
-    const far = ex + ey;
-    const near = r.range(0.46, 0.8);
-    const c = Math.cos(a);
-    const s = Math.sin(a);
-    const bend = r.range(-0.12, 0.12);
-    brush(
-      g,
-      r,
-      i % 5 === 0 ? PLUM : i % 3 === 0 ? PAPER : INK,
-      r.range(0.05, 0.2),
-      [
-        px + c * near,
-        py + s * near,
-        px + c * (near + 0.4) - s * bend,
-        py + s * (near + 0.4) + c * bend,
-        px + c * far,
-        py + s * far,
-      ],
-      "in",
-    );
-  }
-  const burst = (n: number, lo: number, hi: number, color: string) => {
-    g.fillStyle = color;
-    g.beginPath();
-    for (let i = 0; i < n * 2; i++) {
-      const a = (i / (n * 2)) * TAU;
-      const d = i % 2 ? lo * r.range(0.85, 1.1) : hi * r.range(0.72, 1.15);
-      g.lineTo(px + Math.cos(a) * d, py + Math.sin(a) * d);
+    // Pass 2: ink.
+    const style = STYLE[cut.id];
+    const u = this.inkPass.uniforms;
+    const unit = Math.min(size.x, size.y * 0.66);
+    u.sheet.value = this.target.texture;
+    u.size.value.set(size.x / unit, size.y / unit);
+    if (cut.id === "glare" || cut.id === "grin" || cut.id === "smear")
+      // Faces are brushed downward, from a point well above the screen.
+      u.hit.value.set(0.25, 1.9);
+    else {
+      const h = ball.getWorldPosition(new THREE.Vector3()).project(cam);
+      u.hit.value.set((h.x * size.x) / unit / 2, (h.y * size.y) / unit / 2);
     }
-    g.closePath();
-    g.fill();
-  };
-  burst(17, 0.36, 0.62, INK);
-  burst(17, 0.31, 0.52, PAPER);
-  burst(13, 0.2, 0.36, RED);
-
-  // Along the bat is +x here, and the ball flattens against +y's opposite face.
-  g.save();
-  g.translate(px, py);
-  g.rotate(-0.62);
-  const bat = (grow: number) => {
-    g.beginPath();
-    g.moveTo(-1.7, 0.16 - grow);
-    g.lineTo(-0.7, 0.11 - grow);
-    g.quadraticCurveTo(-0.2, 0.05 - grow, 0.2, 0.05 - grow);
-    g.quadraticCurveTo(0.42, 0.06 - grow, 0.43 + grow, 0.19);
-    g.quadraticCurveTo(0.42, 0.33 + grow, 0.2, 0.34 + grow);
-    g.quadraticCurveTo(-0.2, 0.34 + grow, -0.7, 0.27 + grow);
-    g.lineTo(-1.7, 0.22 + grow);
-    g.closePath();
-  };
-  g.fillStyle = PAPER;
-  bat(0.022);
-  g.fill();
-  g.fillStyle = INK;
-  bat(0);
-  g.fill();
-  for (let i = 0; i < 8; i++) {
-    const y = 0.1 + i * 0.028;
-    const x = r.range(-1.2, -0.3);
-    brush(g, r, i % 3 ? PAPER : MINT, 0.008, [x, y, x + 0.2, y + 0.01, x + r.range(0.3, 0.7), y]);
-  }
-  // The ball, squashed flat where it meets the wood.
-  const ball = (k: number) => {
-    g.beginPath();
-    g.moveTo(-0.235 * k, 0.045);
-    g.bezierCurveTo(-0.32 * k, -0.2 * k, -0.14 * k, -0.3 * k, 0, -0.3 * k);
-    g.bezierCurveTo(0.14 * k, -0.3 * k, 0.32 * k, -0.2 * k, 0.235 * k, 0.045);
-    g.closePath();
-  };
-  g.fillStyle = INK;
-  ball(1.09);
-  g.fill();
-  g.fillStyle = PAPER;
-  ball(1);
-  g.fill();
-  g.save();
-  ball(1);
-  g.clip();
-  for (const s of [-1, 1]) {
-    g.strokeStyle = RED;
-    g.lineWidth = 0.013;
-    g.beginPath();
-    g.ellipse(s * 0.27, -0.1, 0.17, 0.22, 0, 0, TAU);
-    g.stroke();
-    for (let i = -5; i <= 5; i++) {
-      const a = (s > 0 ? Math.PI : 0) + i * 0.24;
-      const x = s * 0.27 + Math.cos(a) * 0.17;
-      const y = -0.1 + Math.sin(a) * 0.22;
-      g.beginPath();
-      g.moveTo(x - 0.02, y - 0.014);
-      g.lineTo(x + 0.02, y + 0.004);
-      g.stroke();
-    }
-  }
-  for (let i = 0; i < 12; i++) {
-    const x = -0.24 + i * 0.044;
-    brush(g, r, INK, 0.012, [x, 0.05, x, 0, x + 0.01, -r.range(0.03, 0.1)], "out");
-  }
-  g.restore();
-  // Cracks running through the barrel.
-  for (const s of [-1, -0.3, 0.45, 1]) {
-    let x = s * 0.17;
-    let y = 0.05;
-    g.beginPath();
-    g.moveTo(x, y);
-    for (let i = 0; i < 5; i++) {
-      x += s * 0.045 + r.range(-0.05, 0.05);
-      y += r.range(0.03, 0.07);
-      g.lineTo(x, y);
-    }
-    g.strokeStyle = PAPER;
-    g.lineWidth = 0.013;
-    g.lineJoin = "miter";
-    g.stroke();
-  }
-  g.restore();
-
-  // Splinters and sparks.
-  for (let i = 0; i < 20; i++) {
-    const a = r.range(0, TAU);
-    const d = r.range(0.4, 0.95);
-    g.save();
-    g.translate(px + Math.cos(a) * d, py + Math.sin(a) * d);
-    g.rotate(a);
-    const l = r.range(0.02, 0.06);
-    g.fillStyle = INK;
-    g.beginPath();
-    g.ellipse(0, 0, l + 0.01, l * 0.42 + 0.01, 0, 0, TAU);
-    g.fill();
-    g.fillStyle = i % 3 ? RED : PAPER;
-    g.beginPath();
-    g.ellipse(0, 0, l, l * 0.42, 0, 0, TAU);
-    g.fill();
-    g.restore();
-  }
-}
-
-/** White-hot ink flames around the head. */
-function mane(g: G, r: Rng, s: number, y: number, ex: number, ey: number): void {
-  const n = 46;
-  const far = Math.hypot(ex, ey) + 0.3;
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * TAU + r.range(-0.04, 0.04);
-    const c = Math.cos(a);
-    const d = Math.sin(a);
-    const near = s * r.range(1.3, 1.75);
-    const swirl = r.range(-0.1, 0.22);
-    const end = Math.max(far, near + 0.4);
-    const mid = (near + end) / 2;
-    const path: [number, number, number, number, number, number] = [
-      c * near,
-      y + s * 0.2 + d * near * 1.1,
-      c * mid - d * swirl,
-      y + s * 0.2 + d * mid + c * swirl,
-      c * end,
-      y + s * 0.2 + d * end,
-    ];
-    brush(g, r, PAPER, r.range(0.09, 0.22), path, "in");
-    // Dry-brush gaps scratched back into the white.
-    for (let k = 0; k < 2; k++) {
-      const o = r.range(-0.035, 0.035);
-      brush(g, r, INK, 0.012, [
-        path[0] - d * o,
-        path[1] + c * o,
-        path[2] - d * o,
-        path[3] + c * o,
-        path[4] - d * o * 2,
-        path[5] + c * o * 2,
-      ]);
-    }
-  }
-}
-
-/** The slugger: eyes lost under the helmet, nothing showing but the grin. */
-function face(g: G, r: Rng, s: number, y: number, open: number, tilt: number): void {
-  g.save();
-  g.translate(0, y);
-  g.rotate(tilt);
-  g.scale(s, s);
-  // Head and helmet in solid ink, cut out of the flames.
-  g.fillStyle = INK;
-  g.beginPath();
-  g.moveTo(-1.16, 0);
-  g.bezierCurveTo(-1.2, -1.75, 1.2, -1.75, 1.16, 0);
-  g.bezierCurveTo(1.12, 0.95, 0.5, 1.5, 0, 1.52);
-  g.bezierCurveTo(-0.5, 1.5, -1.12, 0.95, -1.16, 0);
-  g.fill();
-  // Shine along the dome.
-  for (let i = 0; i < 9; i++) {
-    const k = 1.02 - i * 0.055;
-    const a = -2.75 + i * 0.05 + r.range(0, 0.1);
-    const b = a + r.range(0.45, 0.95) * (1 - i * 0.06);
-    const m = (a + b) / 2;
-    const at = (q: number, e = 1) => [Math.cos(q) * k * e, -0.12 + Math.sin(q) * k * 1.12 * e];
-    const [x0, y0] = at(a);
-    const [x1, y1] = at(b);
-    const [cx, cy] = at(m, 1.06);
-    brush(g, r, PAPER, i ? 0.03 : 0.06, [x0, y0, cx, cy, x1, y1]);
-  }
-  brush(g, r, PAPER, 0.045, [0.35, -1.18, 0.95, -0.92, 1.05, -0.3]);
-  // Ear flap.
-  brush(g, r, PAPER, 0.05, [0.72, 0.02, 0.86, 0.62, 1.04, 0.05]);
-  // Brim, lit from below.
-  g.fillStyle = INK;
-  g.beginPath();
-  g.moveTo(-1.32, -0.16);
-  g.quadraticCurveTo(0, -0.52, 1.24, -0.2);
-  g.quadraticCurveTo(0, 0.24, -1.32, -0.16);
-  g.fill();
-  brush(g, r, PAPER, 0.075, [-1.3, -0.17, 0, -0.55, 1.2, -0.21]);
-  brush(g, r, PAPER, 0.05, [-1.3, -0.13, -0.1, 0.24, 1.2, -0.18]);
-  for (let i = 0; i < 9; i++) {
-    const x = -0.95 + i * 0.22;
-    brush(g, r, PAPER, 0.022, [x, -0.2, x + 0.03, -0.12, x + 0.1, -0.07 + r.range(0, 0.04)]);
-  }
-  // Two slits of light for eyes, and the tip of a nose.
-  for (const e of [-1, 1]) brush(g, r, PAPER, 0.05, [e * 0.52, 0.13, e * 0.36, 0.2, e * 0.2, 0.2]);
-  brush(g, r, PAPER, 0.04, [-0.08, 0.36, 0, 0.27, 0.08, 0.36]);
-
-  // Jaw line and cheek hatching.
-  for (const e of [-1, 1]) {
-    brush(g, r, PAPER, 0.06, [e * 1.08, 0.15, e * 1.02, 1.1, e * 0.18, 1.45]);
-    for (let i = 0; i < 9; i++) {
-      const v = 0.22 + i * 0.1;
-      const x = e * (1.04 - i * i * 0.006);
-      brush(
-        g,
-        r,
-        PAPER,
-        0.028,
-        [x, v, x - e * 0.1, v + 0.03, x - e * r.range(0.14, 0.26), v + 0.1],
-        "out",
-      );
-    }
-  }
-  grin(g, r, open);
-  g.restore();
-}
-
-function grin(g: G, r: Rng, open: number): void {
-  const w = 0.8;
-  const top = (t: number) => 0.4 + 0.44 * t * (1 - t);
-  const deep = 0.98 + open * 0.42;
-  const bot = (t: number) => 0.4 + 4 * deep * 0.72 * t * (1 - t);
-  const x = (t: number) => -w + 2 * w * t;
-  const shape = (grow: number) => {
-    g.beginPath();
-    for (let i = 0; i <= 24; i++) g.lineTo(x(i / 24) * (1 + grow), top(i / 24) - grow);
-    for (let i = 24; i >= 0; i--) g.lineTo(x(i / 24) * (1 + grow), bot(i / 24) + grow);
-    g.closePath();
-  };
-  g.fillStyle = INK;
-  shape(0.07);
-  g.fill();
-  g.fillStyle = PAPER;
-  shape(0);
-  g.fill();
-  g.save();
-  shape(0);
-  g.clip();
-  g.strokeStyle = g.fillStyle = INK;
-  const row = (k: number) => (t: number) => top(t) + (bot(t) - top(t)) * k;
-  const wide = open > 0.5;
-  if (wide) {
-    // Laughing: two rows of teeth with a dark mouth between them.
-    const a = row(0.36);
-    const b = row(0.8);
-    g.beginPath();
-    for (let i = 0; i <= 24; i++) g.lineTo(x(i / 24), a(i / 24));
-    for (let i = 24; i >= 0; i--) g.lineTo(x(i / 24), b(i / 24));
-    g.fill();
-    for (let i = 0; i < 9; i++) {
-      const t = 0.3 + i * 0.05;
-      const q = row(0.62)(t);
-      brush(g, r, PAPER, 0.024, [x(t), q, x(t) + 0.02, q + 0.08, x(t), row(0.79)(t)]);
-    }
-  } else {
-    g.lineWidth = 0.035;
-    g.beginPath();
-    for (let i = 0; i <= 24; i++) g.lineTo(x(i / 24), row(0.52)(i / 24) + r.range(-0.006, 0.006));
-    g.stroke();
-  }
-  const teeth = 9;
-  for (let i = 1; i < teeth; i++) {
-    const t = i / teeth;
-    const bow = (t - 0.5) * 0.16;
-    g.lineWidth = 0.03 + r.range(0, 0.012);
-    g.beginPath();
-    g.moveTo(x(t), top(t) - 0.02);
-    g.quadraticCurveTo(x(t) + bow, row(0.5)(t), x(t), bot(t) + 0.02);
-    g.stroke();
-  }
-  // Shade under the lip and in the corners.
-  for (let i = 0; i < 26; i++) {
-    const t = 0.04 + (i / 25) * 0.92;
-    const edge = Math.abs(t - 0.5) * 2;
-    brush(
-      g,
-      r,
-      INK,
-      0.018,
-      [x(t), top(t), x(t), top(t) + 0.03, x(t), top(t) + 0.05 + edge * 0.16 * r.range(0.6, 1.2)],
-      "out",
-    );
-  }
-  g.restore();
-  for (const e of [-1, 1]) {
-    brush(g, r, PAPER, 0.06, [e * 0.84, 0.24, e * 1.0, 0.42, e * 0.86, 0.62]);
-    brush(g, r, PAPER, 0.03, [e * 0.93, 0.2, e * 1.1, 0.42, e * 0.95, 0.68]);
-  }
-  brush(g, r, PAPER, 0.035, [-0.22, bot(0.5) + 0.12, 0, bot(0.5) + 0.17, 0.22, bot(0.5) + 0.12]);
-}
-
-/** The ball hanging in a whirl of ink: glowing on black, then a bare pencil drawing. */
-function orb(g: G, r: Rng, ex: number, ey: number, dark: boolean): void {
-  fill(g, dark ? INK : PAPER, ex, ey);
-  const line = dark ? MINT : "#3a2433";
-  const R = 0.33;
-  // Broken ripples circling the ball.
-  for (let ring = 0; ring < 17; ring++) {
-    const d = R * 1.16 + ring * 0.058 + r.range(-0.012, 0.012);
-    let a = r.range(0, TAU);
-    const stop = a + TAU;
-    while (a < stop) {
-      const len = r.range(0.25, 0.95);
-      const wob = r.range(-0.05, 0.05);
-      const at = (q: number, o = 0): [number, number] => [
-        Math.cos(q) * (d + o) * 1.0,
-        Math.sin(q) * (d + o) * 1.12,
-      ];
-      const [x0, y0] = at(a);
-      const [cx, cy] = at(a + len / 2, d * (1 / Math.cos(len / 2) - 1) + wob);
-      const [x1, y1] = at(a + len, wob * 0.6);
-      const w = dark ? r.range(0.006, 0.02) : r.range(0.003, 0.008);
-      brush(g, r, dark && ring % 4 === 3 ? DEEP : line, w, [x0, y0, cx, cy, x1, y1]);
-      a += len + r.range(0.08, 0.4);
-    }
-  }
-  const curl = (x: number, y: number, size: number, turns: number, dir: number, w: number) => {
-    g.lineWidth = w;
-    g.beginPath();
-    const a0 = r.range(0, TAU);
-    for (let i = 0; i <= 40; i++) {
-      const t = i / 40;
-      const a = a0 + dir * t * turns * TAU;
-      g.lineTo(x + Math.cos(a) * size * t, y + Math.sin(a) * size * t);
-    }
-    g.stroke();
-  };
-  g.strokeStyle = line;
-  for (let i = 0; i < 12; i++) {
-    const a = r.range(0, TAU);
-    const d = r.range(0.55, 1.1);
-    const w = dark ? 0.012 : 0.005;
-    curl(Math.cos(a) * d * 0.85, Math.sin(a) * d, r.range(0.03, 0.07), 1.6, i % 2 ? 1 : -1, w);
+    u.seed.value = this.seed + this.cuts.indexOf(cut) * 7.3 + beat * 2.9;
+    for (const k of ["ink", "paper", "accent"] as const)
+      (u[k].value as THREE.Color).setHex(style[k], THREE.LinearSRGBColorSpace);
+    for (const k of ["dark", "cut", "drag", "rough", "line", "rays"] as const)
+      u[k].value = style[k];
+    for (const k of ["glow", "smear", "hatch", "splash", "burst"] as const)
+      u[k].value = style[k] ?? 0;
+    renderer.render(this.quad, this.flatCam);
   }
 
-  g.save();
-  g.rotate(-0.35);
-  g.fillStyle = dark ? MINT : PAPER;
-  g.beginPath();
-  g.arc(0, 0, R, 0, TAU);
-  g.fill();
-  g.save();
-  g.clip();
-  const seam = dark ? INK : line;
-  g.strokeStyle = seam;
-  for (const s of [-1, 1]) {
-    const cx = s * R * 1.12;
-    const rx = R * 0.78;
-    const ry = R * 1.02;
-    g.lineWidth = dark ? 0.018 : 0.007;
-    g.beginPath();
-    g.ellipse(cx, 0, rx, ry, 0, 0, TAU);
-    g.stroke();
-    for (let i = -7; i <= 7; i++) {
-      const a = (s > 0 ? Math.PI : 0) + i * 0.17;
-      const x = cx + Math.cos(a) * rx;
-      const y = Math.sin(a) * ry;
-      g.lineWidth = dark ? 0.012 : 0.006;
-      g.beginPath();
-      g.moveTo(x - 0.028, y - 0.016);
-      g.quadraticCurveTo(x, y + 0.012, x + 0.028, y - 0.016);
-      g.stroke();
+  private sheetFor(mat: THREE.Material, name: string): THREE.ShaderMaterial {
+    const key = mat;
+    let s = this.sheets.get(key);
+    if (!s) {
+      const m = mat as THREE.MeshToonMaterial;
+      const c = m.color ?? new THREE.Color(0xffffff);
+      const srgb = c.getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
+      const rgb = c.getRGB({ r: 0, g: 0, b: 0 } as THREE.Color, THREE.SRGBColorSpace);
+      const flat = { eye: 1, tooth: 1, gum: 0 }[name];
+      s = new THREE.ShaderMaterial({
+        vertexShader: SHEET_VERTEX,
+        fragmentShader: SHEET_FRAGMENT,
+        side: mat.side,
+        uniforms: {
+          tone: {
+            value: flat ?? Math.min(srgb.l + 0.1, 0.3 * rgb.r + 0.59 * rgb.g + 0.11 * rgb.b),
+          },
+          flatTone: { value: flat === undefined ? 0 : 1 },
+          part: { value: ((this.parts++ % 40) + 1) / 41 },
+          cover: { value: name === "eye" ? 1 : 0.5 },
+          light: { value: this.light },
+          map: { value: m.map ?? this.blank },
+          hasMap: { value: m.map ? 1 : 0 },
+        },
+      });
+      this.sheets.set(key, s);
     }
-    // The leather seems to churn inside the seams.
-    curl(s * R * 0.72, -R * 0.12, R * 0.22, 2.2, s, dark ? 0.014 : 0.006);
+    return s;
   }
-  curl(0, -R * 0.42, R * 0.24, 2.4, 1, dark ? 0.014 : 0.006);
-  curl(0, R * 0.36, R * 0.27, 2.4, -1, dark ? 0.014 : 0.006);
-  // Shadow side, hatched.
-  if (dark) {
-    g.fillStyle = DEEP;
-    g.globalAlpha = 0.55;
-    g.beginPath();
-    g.arc(0, 0, R * 1.05, 0, TAU);
-    g.arc(-R * 0.22, -R * 0.26, R * 1.05, 0, TAU, true);
-    g.fill();
-    g.globalAlpha = 1;
-  }
-  for (let i = 0; i < 30; i++) {
-    const a = -0.35 + (i / 29) * 2.3;
-    const d = R * r.range(0.62, 0.84);
-    const c = Math.cos(a);
-    const n = Math.sin(a);
-    const at = [c * R, n * R, c * d + 0.01, n * d, c * d, n * d] as const;
-    brush(g, r, seam, dark ? 0.013 : 0.007, [...at], "out");
-  }
-  g.restore();
-  g.strokeStyle = line;
-  for (let i = 0; i < (dark ? 1 : 4); i++) {
-    g.lineWidth = dark ? 0.012 : 0.005;
-    g.beginPath();
-    g.ellipse(
-      r.range(-0.008, 0.008),
-      r.range(-0.008, 0.008),
-      R * r.range(1, 1.03),
-      R * r.range(1, 1.03),
-      0,
-      0,
-      TAU,
-    );
-    g.stroke();
-  }
-  g.restore();
-  if (dark)
-    for (let i = 0; i < 4; i++) {
-      const y = R * 1.2 + i * 0.035;
-      const w = 0.2 - i * 0.04;
-      brush(g, r, "#9c1424", 0.02, [-w, y, 0, y + 0.03, w, y]);
-    }
 }
