@@ -1,0 +1,730 @@
+import { ABILITIES, ABILITY, type AbilityId } from "../config/abilities";
+import { ACHIEVEMENTS } from "../config/achievements";
+import { POWER_BOUNCE, PRESTIGE } from "../config/balance";
+import { BIOMES } from "../config/biomes";
+import {
+  ITEM,
+  ITEMS,
+  RARITY,
+  SLOTS,
+  STAT_NAMES,
+  type Slot,
+  type StatKey,
+} from "../config/equipment";
+import { UPGRADES, type UpgradeId } from "../config/upgrades";
+import { abbreviate as num, feet } from "../core/format";
+import type { Game } from "../game";
+import { itemPrice, ringsFor } from "../sim/economy";
+import type { Flight } from "../sim/flight";
+import { type Pitch, QUALITY, type Quality } from "../sim/hitting";
+import { type AttemptResult, type BuyAmount, MAX_LOADOUT, nextMilestone } from "../state/progress";
+import { type Settings, exportSave, importSave } from "../state/save";
+import { icon } from "./icons";
+
+type Panel = "upgrades" | "gear" | "powers" | "awards" | "hall" | "settings";
+const TITLES: Record<Panel, string> = {
+  upgrades: "Upgrades",
+  gear: "Gear",
+  powers: "Powers",
+  awards: "Awards",
+  hall: "Hall of Fame",
+  settings: "Settings",
+};
+const coins = (n: number) => `${icon("coin")}<b>${num(n)}</b>`;
+const pct = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v * 100)}%`;
+
+/** All DOM. Reads progress and forwards intent to the game. Never touches the simulation. */
+export class UI {
+  panelOpen: Panel | null = null;
+  private readonly el: Record<string, HTMLElement> = {};
+  private amount: BuyAmount = 1;
+  private slot: Slot = "bat";
+  private picked = "";
+  private confirming = "";
+  private shownText = new Map<HTMLElement, string>();
+  private counters: {
+    el: HTMLElement;
+    from: number;
+    to: number;
+    t: number;
+    d: number;
+    f: (n: number) => string;
+    tick: number;
+  }[] = [];
+  private hudAbilities = "";
+  private place_: ReturnType<typeof setTimeout> | undefined;
+  private paused = false;
+  private lastFocus: HTMLElement | null = null;
+
+  constructor(
+    private readonly root: HTMLElement,
+    private readonly game: Game,
+  ) {
+    root.innerHTML = `
+      <div class="flash" data-e="flash"></div>
+      <section class="home" data-e="home"></section>
+      <section class="hud" data-e="hud" hidden>
+        <div class="hud-top">
+          <div class="board">
+            <div class="feet"><b data-e="feet">0</b><span>ft</span></div>
+            <div class="goal"><i data-e="goalBar"></i></div>
+            <div class="goal-text"><span data-e="goalName"></span><span data-e="goalFt"></span></div>
+          </div>
+        </div>
+        <div class="hud-side left"><div class="tag" data-e="where"></div><div class="tag"><b data-e="mph">0</b> mph</div></div>
+        <div class="hud-side right"><div class="tag">${icon("coin")}<b data-e="picked">0</b></div><div class="combo" data-e="combo" hidden></div></div>
+        <div class="hud-bottom"><div class="charges" data-e="charges"></div><div class="abilities" data-e="abilities"></div></div>
+      </section>
+      <button class="round pause" data-e="pause" data-a="pause" aria-label="Pause" hidden>${icon("pause")}</button>
+      <div class="ring" data-e="ring" hidden><i></i><u></u></div>
+      <div class="call" data-e="call" role="status"></div>
+      <div class="pops" data-e="pops" aria-hidden="true"></div>
+      <div class="place" data-e="place"></div>
+      <div class="hint" data-e="hint" role="status"></div>
+      <section class="landed" data-e="landed" hidden></section>
+      <section class="sheet" data-e="results" hidden role="dialog" aria-label="Results"></section>
+      <section class="panel" data-e="panel" hidden role="dialog" aria-modal="true"></section>
+      <div class="toasts" data-e="toasts" role="status"></div>`;
+    root.querySelectorAll<HTMLElement>("[data-e]").forEach((e) => (this.el[e.dataset.e!] = e));
+    root.addEventListener("click", (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>("[data-a]");
+      if (b && !(b as HTMLButtonElement).disabled) this.act(b.dataset.a!, b.dataset.v ?? "");
+    });
+    // Abilities answer on touch-down, not on release.
+    this.el.abilities.addEventListener("pointerdown", (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>("[data-ability]");
+      if (b) game.useAbility(b.dataset.ability as AbilityId);
+    });
+    root.addEventListener("input", (e) => this.input(e.target as HTMLInputElement));
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && this.panelOpen) this.close();
+      if (e.key === "Tab" && this.panelOpen) this.trap(e);
+      const n = Number(e.key) - 1;
+      const id = game.progress.data.loadout[n];
+      if (game.phase === "flight" && id && !ABILITY[id].auto) game.useAbility(id);
+    });
+    if (!game.progress.saves.available)
+      this.toast("Progress can't be saved in this browser window", "bad");
+    if (game.progress.saves.recovered)
+      this.toast("Your save was damaged, so the last backup was restored");
+  }
+
+  private text(e: HTMLElement, t: string): void {
+    if (this.shownText.get(e) === t) return;
+    this.shownText.set(e, t);
+    e.textContent = t;
+  }
+  private show(...names: string[]): void {
+    for (const n of ["home", "hud", "landed", "results"]) this.el[n].hidden = !names.includes(n);
+    this.el.pause.hidden = !names.includes("hud");
+  }
+
+  // -------------------------------------------------------------------- intents
+
+  private act(a: string, v: string): void {
+    const { game } = this;
+    const p = game.progress;
+    const audio = game.audio;
+    audio.unlock();
+    switch (a) {
+      case "play":
+        audio.tap();
+        this.close(true);
+        this.show();
+        game.play();
+        break;
+      case "home":
+        audio.tap();
+        game.home();
+        break;
+      case "open":
+        audio.tap();
+        this.open(v as Panel);
+        break;
+      case "close":
+        audio.tap();
+        this.close();
+        break;
+      case "pause":
+        this.paused = true;
+        game.setPaused(true);
+        this.open("settings");
+        break;
+      case "amount":
+        this.amount = v === "max" ? "max" : (Number(v) as 1 | 10);
+        audio.tap();
+        this.draw();
+        break;
+      case "upgrade":
+        if (p.buyUpgrade(v as UpgradeId, this.amount)) {
+          audio.buy();
+          game.engine.batter.cheer = 0.5;
+          this.celebrate();
+          this.draw(v);
+        } else audio.deny();
+        break;
+      case "slot":
+        this.slot = v as Slot;
+        this.picked = "";
+        audio.tap();
+        this.draw();
+        break;
+      case "pick":
+        this.picked = v;
+        audio.tap();
+        this.draw();
+        break;
+      case "buy":
+        if (p.buyItem(v)) {
+          audio.achievement();
+          game.engine.dress(p.data.equipped);
+          game.engine.batter.cheer = 0.8;
+          this.toast(`${ITEM[v].name} is yours`);
+          this.celebrate();
+          this.draw();
+        } else audio.deny();
+        break;
+      case "equip":
+        if (p.equip(v)) {
+          audio.buy();
+          game.engine.dress(p.data.equipped);
+          this.draw();
+        }
+        break;
+      case "ability":
+        if (p.toggleAbility(v as AbilityId)) audio.buy();
+        else audio.deny();
+        this.draw();
+        break;
+      case "confirm":
+        this.confirming = v;
+        audio.tap();
+        this.draw();
+        break;
+      case "induct":
+        if (p.induct()) {
+          this.confirming = "";
+          audio.record();
+          game.applySettings();
+          this.close(true);
+          game.home();
+          this.flash("#f7c331");
+          this.toast(
+            `Welcome to the Hall. ${p.data.rings} rings, +${Math.round(p.data.rings * PRESTIGE.earningsPerRing * 100)}% earnings`,
+          );
+        }
+        break;
+      case "reset":
+        p.data = p.saves.reset();
+        this.confirming = "";
+        game.applySettings();
+        game.engine.setQuality(p.data.settings.quality);
+        this.close(true);
+        game.home();
+        this.toast("Progress reset");
+        break;
+      case "quality":
+        p.data.settings.quality = v as Settings["quality"];
+        game.engine.setQuality(p.data.settings.quality);
+        p.commit();
+        this.draw();
+        break;
+      case "export": {
+        const box = this.el.panel.querySelector<HTMLTextAreaElement>("#save-code")!;
+        box.value = exportSave(p.data);
+        box.select();
+        const ok = () => this.toast("Save code copied");
+        navigator.clipboard
+          ?.writeText(box.value)
+          .then(ok, () => this.toast("Select the code and copy it"));
+        break;
+      }
+      case "import": {
+        const box = this.el.panel.querySelector<HTMLTextAreaElement>("#save-code")!;
+        const s = importSave(box.value);
+        if (!s) {
+          audio.deny();
+          this.toast("That isn't a Going Yard save code", "bad");
+          break;
+        }
+        p.data = s;
+        p.commit();
+        game.applySettings();
+        game.engine.setQuality(s.settings.quality);
+        this.close(true);
+        game.home();
+        this.toast("Save loaded");
+        break;
+      }
+    }
+  }
+
+  private input(t: HTMLInputElement): void {
+    const s = this.game.progress.data.settings;
+    if (t.name === "music" || t.name === "sfx") s[t.name] = Number(t.value) / 100;
+    else if (t.name === "haptics" || t.name === "reducedMotion") s[t.name] = t.checked;
+    else return;
+    this.game.applySettings();
+    this.game.progress.commit();
+  }
+
+  private trap(e: KeyboardEvent): void {
+    const f = [
+      ...this.el.panel.querySelectorAll<HTMLElement>("button:not(:disabled),input,textarea"),
+    ];
+    if (!f.length) return;
+    const edge = e.shiftKey ? f[0] : f[f.length - 1];
+    if (document.activeElement === edge || !this.el.panel.contains(document.activeElement)) {
+      e.preventDefault();
+      (e.shiftKey ? f[f.length - 1] : f[0]).focus();
+    }
+  }
+
+  // ----------------------------------------------------------------------- home
+
+  home(): void {
+    const p = this.game.progress;
+    const d = p.data;
+    this.show("home");
+    this.clearPlay();
+    const m = nextMilestone(d.bestFt, 0);
+    const nav = (id: Panel, ic: string, label: string, badge: number | boolean = 0) =>
+      `<button class="nav" data-a="open" data-v="${id}">${icon(ic)}<span>${label}</span>${badge ? `<em>${badge === true ? "!" : badge}</em>` : ""}</button>`;
+    this.el.home.innerHTML = `
+      <header class="bar"><div class="purse" aria-label="Coins">${coins(d.coins)}</div>
+        ${d.rings ? `<div class="purse rings" aria-label="Hall of Fame rings">${icon("hall")}<b>${num(d.rings)}</b></div>` : ""}
+        <button class="round" data-a="open" data-v="settings" aria-label="Settings">${icon("settings")}</button></header>
+      <h1 class="logo"><span>Going</span><span>Yard</span></h1>
+      <div class="home-foot">
+        <div class="record">${
+          d.bestFt
+            ? `<div><span>Record</span><b>${feet(d.bestFt)} ft</b></div><div class="goal"><i style="transform:scaleX(${m.progress})"></i></div><div class="goal-text"><span>Next: ${m.label}</span><span>${feet(m.ft)} ft</span></div>`
+            : `<div><span>First swing</span><b>Clear the fence: 300 ft</b></div>`
+        }</div>
+        <button class="big play" data-a="play">Play ball</button>
+        <nav>${nav("upgrades", "up", "Upgrades", p.affordableUpgrades)}${nav("gear", "gear", "Gear", p.affordableItems)}${nav("powers", "powers", "Powers")}${nav("awards", "trophy", "Awards")}${nav("hall", "hall", "Hall", p.canInduct)}</nav>
+      </div>`;
+  }
+
+  private clearPlay(): void {
+    this.el.call.innerHTML = this.el.pops.innerHTML = "";
+    this.el.place.className = "place";
+    this.el.hint.className = "hint";
+    this.el.ring.hidden = true;
+    this.counters.length = 0;
+  }
+
+  // ------------------------------------------------------------------- gameplay
+
+  pitch(p: Pitch): void {
+    this.show();
+    this.clearPlay();
+    if (this.game.progress.data.stats.attempts < 3)
+      this.hint("Tap when the white ring meets the gold one", 3600);
+    else if (p.kind !== "fastball") this.hint(p.name, 1300);
+  }
+
+  /** `lead` is seconds until the ideal tap. */
+  timingRing(lead: number | null, flight: number, at: { x: number; y: number } | null): void {
+    const r = this.el.ring;
+    r.hidden = lead === null || lead < -0.14;
+    if (lead === null || !at || r.hidden) return;
+    r.style.transform = `translate(${at.x}px,${at.y}px)`;
+    (r.firstElementChild as HTMLElement).style.transform =
+      `scale(${1 + Math.max(-0.35, (lead / flight) * 2.6)})`;
+    r.classList.toggle("now", Math.abs(lead) < 0.045);
+  }
+
+  timing(error: number, q: Quality): void {
+    this.el.ring.hidden = true;
+    if (q !== "miss" && Math.abs(error) > 0.02 && !["perfect", "legendary"].includes(q))
+      this.el.call.dataset.ms = `${Math.round(Math.abs(error) * 1000)} ms ${error < 0 ? "early" : "late"}`;
+    else delete this.el.call.dataset.ms;
+  }
+
+  strike(why: string): void {
+    this.el.call.innerHTML = `<div class="shout bad">Strike!<small>${why}</small></div>`;
+  }
+
+  contact(q: Quality, crit: boolean): void {
+    const c = this.el.call;
+    this.el.hint.className = "hint";
+    const sub = crit ? "Critical hit" : (c.dataset.ms ?? "");
+    c.innerHTML = `<div class="shout ${q}" style="--c:${QUALITY[q].color}">${QUALITY[q].label}${sub ? `<small>${sub}</small>` : ""}</div>`;
+  }
+
+  flash(color: string): void {
+    if (this.game.progress.data.settings.reducedMotion) return;
+    const f = this.el.flash;
+    f.style.background = color;
+    f.classList.remove("go");
+    void f.offsetWidth;
+    f.classList.add("go");
+  }
+
+  flight(f: Flight): void {
+    this.show("hud");
+    this.hudAbilities = "";
+    this.el.combo.hidden = f.combo < 2;
+    this.live(f, 0);
+  }
+
+  live(f: Flight, mph: number): void {
+    const best = this.game.progress.data.bestFt;
+    const ft = f.feet;
+    this.text(this.el.feet, feet(ft));
+    this.text(this.el.mph, num(mph));
+    this.text(this.el.picked, String(f.coins + f.gems * 8));
+    this.text(this.el.where, BIOMES[f.furthestBiome].name);
+    const m = nextMilestone(ft, best);
+    this.el.goalBar.style.transform = `scaleX(${m.progress.toFixed(3)})`;
+    this.text(this.el.goalName, m.label);
+    this.text(this.el.goalFt, `${feet(m.ft)} ft`);
+    this.el.feet.parentElement!.classList.toggle("best", best > 0 && ft > best);
+    const pips = String(f.charges);
+    if (this.el.charges.dataset.n !== pips) {
+      this.el.charges.dataset.n = pips;
+      this.el.charges.setAttribute("aria-label", `${pips} Power Bounces left`);
+      this.el.charges.innerHTML = Array.from(
+        { length: Math.max(POWER_BOUNCE.baseCharges, f.charges) },
+        (_, i) => `<i class="${i < f.charges ? "on" : ""}"></i>`,
+      ).join("");
+    }
+    const key = [...f.uses].map(([id, n]) => id + n + ((f.cooldown.get(id) ?? 0) > 0)).join();
+    if (key !== this.hudAbilities) {
+      this.hudAbilities = key;
+      this.el.abilities.innerHTML = [...f.uses]
+        .map(([id, n]) => {
+          const a = ABILITY[id];
+          return `<button data-ability="${id}" class="power" style="--c:${a.color}" ${n <= 0 ? "disabled" : ""} aria-label="${a.name}">${icon(id)}<span>${a.auto ? "Auto" : a.name.split(" ")[0]}</span></button>`;
+        })
+        .join("");
+    }
+  }
+
+  combo(n: number): void {
+    const c = this.el.combo;
+    c.hidden = n < 2;
+    c.innerHTML = `<b>${n}</b><span>combo</span>`;
+    c.style.setProperty("--heat", String(Math.min(1, n / 20)));
+    c.classList.remove("bump");
+    void c.offsetWidth;
+    c.classList.add("bump");
+  }
+
+  pop(text: string, kind: "good" | "bad" | "gold" | "ability", color = ""): void {
+    const p = document.createElement("div");
+    p.className = "pop " + kind;
+    p.textContent = text;
+    if (color) p.style.setProperty("--c", color);
+    p.style.setProperty("--r", `${(Math.random() - 0.5) * 8}deg`);
+    const box = this.el.pops;
+    box.append(p);
+    while (box.children.length > 3) box.firstChild!.remove();
+    setTimeout(() => p.remove(), 1000);
+  }
+
+  place(index: number, isNew: boolean): void {
+    const b = BIOMES[index];
+    const e = this.el.place;
+    e.innerHTML = `${isNew ? "<small>New place</small>" : ""}<b>${b.name}</b><span>${b.blurb}</span>`;
+    e.className = "place";
+    void e.offsetWidth;
+    e.className = "place on";
+    clearTimeout(this.place_);
+    this.place_ = setTimeout(() => (e.className = "place"), isNew ? 2300 : 1300);
+  }
+
+  hint(t: string, ms = 2600): void {
+    const h = this.el.hint;
+    h.textContent = t;
+    h.className = "hint on";
+    setTimeout(() => h.textContent === t && (h.className = "hint"), ms);
+  }
+
+  landed(r: AttemptResult): void {
+    this.show("landed");
+    this.el.hint.className = "hint";
+    this.el.place.className = "place";
+    const isRecord = r.record && r.previousBest > 0;
+    this.el.landed.innerHTML = `<div class="final ${isRecord ? "rec" : ""}">${isRecord ? "<em>New record</em>" : r.homeRun ? "<em>Home run</em>" : ""}<b>${feet(r.ft)}</b><span>feet</span></div>`;
+  }
+
+  results(r: AttemptResult, f: Flight): void {
+    this.show("results");
+    this.clearPlay();
+    const p = this.game.progress;
+    const q = QUALITY[f.launch.quality];
+    const m = nextMilestone(p.data.bestFt, 0);
+    const n = p.affordableUpgrades + p.affordableItems;
+    const extra = [
+      ...r.discovered
+        .slice(-2)
+        .map((d) => `<li>${icon("up")}<span>Discovered <b>${d}</b></span></li>`),
+      ...r.abilities.map(
+        (a) => `<li>${icon(a)}<span>New power: <b>${ABILITY[a].name}</b></span></li>`,
+      ),
+      ...r.achievements.map(
+        (a) =>
+          `<li>${icon("trophy")}<span><b>${a.name}</b> ${a.goal}${a.item ? `. Won: ${ITEM[a.item].name}` : ""}</span><strong>+${num(a.coins)}</strong></li>`,
+      ),
+    ].join("");
+    this.el.results.innerHTML = `
+      <div class="res-head"><span class="chip" style="--c:${q.color}">${q.label.replace(/!/g, "")}${f.launch.crit ? " · Critical" : ""}</span>
+        <h2><b data-c="ft">0</b> ft</h2>
+        <p>${r.record ? (r.previousBest ? `New record! Old best ${feet(r.previousBest)} ft` : "Your first record") : `Record ${feet(r.previousBest)} ft`}</p></div>
+      <div class="scroll">
+        ${extra ? `<ul class="news">${extra}</ul>` : ""}
+        <table class="pay"><tbody>${r.pay.lines.map((l) => `<tr><td>${l.label}</td><td>${num(l.amount)}</td></tr>`).join("")}
+          <tr class="mult"><td>Combo × earnings${r.pay.doubled ? " × double" : ""}</td><td>×${(r.pay.comboMultiplier * r.pay.earnMultiplier * (r.pay.doubled ? 2 : 1)).toFixed(2)}</td></tr></tbody></table>
+        <dl class="facts"><div><dt>Top speed</dt><dd>${num(r.topMph)} mph</dd></div><div><dt>Peak height</dt><dd>${num(r.topAltitude * 3.28)} ft</dd></div><div><dt>Stunts</dt><dd>${f.interactions}</dd></div><div><dt>Best combo</dt><dd>${f.maxCombo}</dd></div></dl>
+      </div>
+      <div class="earned">${icon("coin")}<b data-c="coins">0</b><span>earned</span></div>
+      <div class="next"><div class="goal"><i style="transform:scaleX(${m.progress})"></i></div><div class="goal-text"><span>Next: ${m.label}</span><span>${feet(m.ft)} ft</span></div></div>
+      <div class="two"><button class="big alt" data-a="open" data-v="upgrades">Upgrade${n ? `<em>${n}</em>` : ""}</button><button class="big" data-a="play">Again</button></div>
+      <button class="link" data-a="home">Clubhouse</button>`;
+    const c = (k: string) => this.el.results.querySelector<HTMLElement>(`[data-c=${k}]`)!;
+    this.counters = [
+      { el: c("ft"), from: 0, to: r.ft, t: 0, d: 0.5, f: feet, tick: 0 },
+      { el: c("coins"), from: 0, to: r.pay.total, t: -0.25, d: 0.8, f: num, tick: 0 },
+    ];
+    if (r.achievements.length) setTimeout(() => this.game.audio.achievement(), 500);
+  }
+
+  frame(dt: number): void {
+    for (const c of this.counters) {
+      if (c.t >= c.d) continue;
+      c.t = Math.min(c.d, c.t + dt);
+      const k = Math.max(0, c.t / c.d);
+      this.text(c.el, c.f(c.from + (c.to - c.from) * (1 - (1 - k) ** 3)));
+      const step = Math.floor(k * 12);
+      if (step > c.tick) {
+        c.tick = step;
+        this.game.audio.tick(step);
+      }
+    }
+  }
+
+  toast(t: string, kind = ""): void {
+    const e = document.createElement("div");
+    e.className = "toast " + kind;
+    e.textContent = t;
+    this.el.toasts.append(e);
+    setTimeout(() => e.remove(), 3400);
+  }
+
+  // --------------------------------------------------------------------- panels
+
+  open(p: Panel): void {
+    if (!this.panelOpen) this.lastFocus = document.activeElement as HTMLElement;
+    this.panelOpen = p;
+    this.confirming = "";
+    this.el.panel.hidden = false;
+    this.el.panel.setAttribute("aria-label", TITLES[p]);
+    this.el.panel.dataset.p = p;
+    this.draw();
+    this.el.panel.querySelector<HTMLElement>("[data-a=close]")?.focus({ preventScroll: true });
+  }
+
+  close(silent = false): void {
+    if (!this.panelOpen) return;
+    this.panelOpen = null;
+    this.el.panel.hidden = true;
+    if (this.paused) {
+      this.paused = false;
+      this.game.setPaused(false);
+      return;
+    }
+    if (silent) return;
+    if (this.game.phase === "home") this.home();
+    if (this.lastFocus?.isConnected) this.lastFocus.focus({ preventScroll: true });
+  }
+
+  private celebrate(): void {
+    const c = this.el.panel.querySelector(".purse");
+    c?.classList.add("spend");
+  }
+
+  private draw(bought = ""): void {
+    if (!this.panelOpen) return;
+    const scroll = this.el.panel.querySelector(".scroll")?.scrollTop ?? 0;
+    const same = this.el.panel.dataset.drawn === this.panelOpen + this.slot;
+    const active = document.activeElement as HTMLElement | null;
+    const focus =
+      active && this.el.panel.contains(active) && active.dataset.a
+        ? `[data-a="${active.dataset.a}"][data-v="${active.dataset.v ?? ""}"]`
+        : "";
+    const p = this.panelOpen;
+    const body = {
+      upgrades: () => this.upgrades(bought),
+      gear: () => this.gear(),
+      powers: () => this.powers(),
+      awards: () => this.awards(),
+      hall: () => this.hall(),
+      settings: () => this.settings(),
+    }[p]();
+    const canPlay = p !== "settings" && this.game.phase !== "flight";
+    this.el.panel.innerHTML = `<header class="bar"><h2>${TITLES[p]}</h2><div class="purse" aria-label="Coins">${coins(this.game.progress.data.coins)}</div><button class="round" data-a="close" data-v="" aria-label="Close">${icon("close")}</button></header>${body}${canPlay ? `<footer><button class="big" data-a="play" data-v="">Play ball</button></footer>` : ""}`;
+    this.el.panel.dataset.drawn = this.panelOpen + this.slot;
+    if (same) this.el.panel.querySelector(".scroll")!.scrollTop = scroll;
+    this.el.panel.querySelectorAll<HTMLElement>("[data-thumb]").forEach((e) => {
+      // A canvas can only be in one place, so the detail card gets a copy.
+      const src = this.game.engine.thumb(e.dataset.thumb!);
+      if (e.dataset.copy === undefined) e.append(src);
+      else {
+        const cv = document.createElement("canvas");
+        cv.width = cv.height = 208;
+        e.append(cv);
+        const paint = (tries: number) => {
+          cv.getContext("2d")!.drawImage(src, 0, 0);
+          if (tries && cv.isConnected) setTimeout(() => paint(tries - 1), 150);
+        };
+        paint(5);
+      }
+    });
+    if (focus) this.el.panel.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
+  }
+
+  private upgrades(bought: string): string {
+    const p = this.game.progress;
+    const rows = UPGRADES.map((u) => {
+      const level = p.data.upgrades[u.id];
+      const full = level >= u.max;
+      const q = p.quote(u.id, this.amount);
+      const gain = Math.max(1, q.levels);
+      return `<li class="up ${bought === u.id ? "bought" : ""}"><div class="up-ic">${icon(u.id)}</div>
+        <div class="up-text"><h3>${u.name} <span>Lv ${level}</span></h3><p>${u.blurb}</p>
+        <p class="delta">${u.show(u.value(level))}${full ? "" : ` <i>→</i> <b>${u.show(u.value(Math.min(u.max, level + gain)))}</b>`}</p></div>
+        <button class="price" data-a="upgrade" data-v="${u.id}" ${full || !q.affordable ? "disabled" : ""} aria-label="${full ? `${u.name} is at max level` : `Buy ${gain} ${u.name} for ${num(q.cost)} coins`}">${full ? "Max" : `${coins(q.cost)}<small>+${gain}</small>`}</button></li>`;
+    }).join("");
+    const opts = ([1, 10, "max"] as BuyAmount[])
+      .map(
+        (a) =>
+          `<button data-a="amount" data-v="${a}" aria-pressed="${this.amount === a}">${a === "max" ? "Max" : "×" + a}</button>`,
+      )
+      .join("");
+    return `<div class="seg" role="group" aria-label="How many levels to buy">${opts}</div><div class="scroll"><ul class="ups">${rows}</ul></div>`;
+  }
+
+  private gear(): string {
+    const p = this.game.progress;
+    const list = ITEMS.filter((i) => i.slot === this.slot);
+    const sel = ITEM[this.picked] ?? ITEM[p.data.equipped[this.slot]];
+    const worn = ITEM[p.data.equipped[this.slot]];
+    const tabs = SLOTS.map(
+      (s) =>
+        `<button data-a="slot" data-v="${s.id}" aria-pressed="${s.id === this.slot}">${s.name}</button>`,
+    ).join("");
+    const cards = list
+      .map((i) => {
+        const st = p.itemState(i);
+        return `<button class="item ${st} ${i === sel ? "sel" : ""}" style="--r:${RARITY[i.rarity].color}" data-a="pick" data-v="${i.id}" aria-label="${i.name}, ${RARITY[i.rarity].name}, ${st === "poor" ? "not affordable yet" : st}">
+          <span class="thumb" data-thumb="${i.id}"></span><span class="item-name">${i.name}</span>${st === "equipped" ? `<em class="on">${icon("check")}</em>` : st === "locked" ? `<em>${icon("lock")}</em>` : st === "buyable" ? `<em class="can">!</em>` : ""}</button>`;
+      })
+      .join("");
+    const st = p.itemState(sel);
+    const keys = [
+      ...new Set([...Object.keys(sel.mods), ...(sel === worn ? [] : Object.keys(worn.mods))]),
+    ] as StatKey[];
+    const stats = keys
+      .map((k) => {
+        const a = sel.mods[k] ?? 0;
+        const d = a - (worn.mods[k] ?? 0);
+        const shown = k === "critPower" ? a * 0.3 : a;
+        return `<li><span>${STAT_NAMES[k]}</span><b>${a ? pct(shown) : "0%"}</b>${sel !== worn && Math.abs(d) > 0.001 ? `<i class="${d > 0 ? "plus" : "minus"}">${d > 0 ? "▲" : "▼"} ${Math.round(Math.abs(k === "critPower" ? d * 0.3 : d) * 100)}</i>` : ""}</li>`;
+      })
+      .join("");
+    const action =
+      st === "equipped"
+        ? `<button class="big alt" disabled>Equipped</button>`
+        : st === "owned"
+          ? `<button class="big" data-a="equip" data-v="${sel.id}">Equip</button>`
+          : st === "locked"
+            ? `<p class="need">${icon("lock")} ${sel.rings ? `Hall of Fame induction ${sel.rings}` : `Hit one ${feet(sel.unlockFt)} ft`}</p>`
+            : `<button class="big" data-a="buy" data-v="${sel.id}" ${st === "poor" ? "disabled" : ""}>${coins(itemPrice(sel))}</button>`;
+    return `<div class="tabs" role="group" aria-label="Gear type">${tabs}</div><div class="scroll"><div class="items">${cards}</div></div>
+      <div class="detail" style="--r:${RARITY[sel.rarity].color}"><div class="thumb" data-thumb="${sel.id}" data-copy></div><div><span class="rar">${RARITY[sel.rarity].name}</span><h3>${sel.name}</h3><p>${sel.blurb}</p>
+      <ul>${stats || "<li><span>No bonuses</span></li>"}</ul></div>${action}</div>`;
+  }
+
+  private powers(): string {
+    const p = this.game.progress;
+    const rows = ABILITIES.map((a) => {
+      const open = p.abilityUnlocked(a.id);
+      const on = p.data.loadout.includes(a.id);
+      return `<li class="up ${on ? "on" : ""} ${open ? "" : "shut"}" style="--c:${a.color}"><div class="up-ic">${icon(open ? a.id : "lock")}</div><div class="up-text"><h3>${a.name}</h3><p>${a.blurb}</p></div>
+        ${open ? `<button class="price ${on ? "alt" : ""}" data-a="ability" data-v="${a.id}" aria-pressed="${on}">${on ? "Equipped" : "Equip"}</button>` : `<span class="need">Hit ${feet(a.unlockFt)} ft</span>`}</li>`;
+    }).join("");
+    return `<p class="lead">Take ${MAX_LOADOUT} into every at-bat. Each one works once per hit.</p><div class="scroll"><ul class="ups">${rows}</ul></div>`;
+  }
+
+  private awards(): string {
+    const d = this.game.progress.data;
+    const got = d.achievements.length;
+    const stamps = BIOMES.map((b, i) => {
+      const seen = d.allTimeFt >= b.ft;
+      return `<li class="${seen ? "seen" : ""}" style="--a:#${b.sky[0].toString(16).padStart(6, "0")};--b:#${b.sky[1].toString(16).padStart(6, "0")};--g:#${b.ground[0].toString(16).padStart(6, "0")}"><i></i><b>${seen ? b.name : "???"}</b><span>${i ? feet(b.ft) + " ft" : "Home"}</span></li>`;
+    }).join("");
+    const list = [...ACHIEVEMENTS]
+      .sort((a, b) => Number(d.achievements.includes(a.id)) - Number(d.achievements.includes(b.id)))
+      .map((a) => {
+        const done = d.achievements.includes(a.id);
+        const [v, g] = a.at(d);
+        const k = done ? 1 : Math.min(1, v / g);
+        return `<li class="up ${done ? "done" : ""}"><div class="up-ic">${icon(done ? "check" : "trophy")}</div><div class="up-text"><h3>${a.name}</h3><p>${a.goal}</p>${done ? "" : `<div class="goal"><i style="transform:scaleX(${k})"></i></div>`}</div><span class="reward">${coins(a.coins)}${a.item ? `<small>+ ${ITEM[a.item].name}</small>` : ""}</span></li>`;
+      })
+      .join("");
+    const s = d.stats;
+    const facts: [string, string][] = [
+      ["Swings", num(s.attempts)],
+      ["Home runs", num(s.homeRuns)],
+      ["Perfects", num(s.perfects + s.legendaries)],
+      ["All-time best", feet(d.allTimeFt) + " ft"],
+      ["Best combo", num(s.bestCombo)],
+      ["Things smashed", num(s.smashes)],
+    ];
+    return `<div class="scroll"><h3 class="sub">Places seen</h3><ul class="stamps">${stamps}</ul><h3 class="sub">${got} of ${ACHIEVEMENTS.length} awards</h3><ul class="ups">${list}</ul><h3 class="sub">Career</h3><dl class="facts">${facts.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join("")}</dl></div>`;
+  }
+
+  private hall(): string {
+    const p = this.game.progress;
+    const d = p.data;
+    const rings = ringsFor(d.bestFt);
+    const prize = ITEMS.find((i) => i.rings === d.inductions + 1);
+    const now = d.rings * PRESTIGE.earningsPerRing;
+    const then = (d.rings + rings) * PRESTIGE.earningsPerRing;
+    const act = !p.canInduct
+      ? `<p class="need">${icon("lock")} Hit one ${feet(PRESTIGE.unlockFt)} ft this career. Best so far: ${feet(d.bestFt)} ft</p>`
+      : this.confirming === "induct"
+        ? `<p class="lead"><b>Start a new career now?</b> Coins, upgrades and bought gear go back to zero.</p><div class="two"><button class="big alt" data-a="confirm" data-v="">Not yet</button><button class="big" data-a="induct" data-v="">Induct me</button></div>`
+        : `<button class="big" data-a="confirm" data-v="induct">Retire for ${rings} rings</button>`;
+    return `<div class="scroll hall"><p class="lead">Retire a great career and start the next one stronger. It's optional, and your rings never go away.</p>
+      <div class="plaque">${icon("hall")}<b>${num(d.rings)}</b><span>${d.rings === 1 ? "ring" : "rings"} · ${d.inductions} induction${d.inductions === 1 ? "" : "s"}</span></div>
+      <table class="pay"><tbody><tr><td>Earnings bonus</td><td>${pct(now)}${rings ? ` → <b>${pct(then)}</b>` : ""}</td></tr><tr><td>Power bonus</td><td>${pct(d.rings * PRESTIGE.powerPerRing)}${rings ? ` → <b>${pct((d.rings + rings) * PRESTIGE.powerPerRing)}</b>` : ""}</td></tr>${prize ? `<tr><td>Next induction gift</td><td><b>${prize.name}</b></td></tr>` : ""}</tbody></table>
+      <div class="split"><div><h3>Resets</h3><ul><li>Coins</li><li>Upgrade levels</li><li>Bought gear</li><li>Career record and place bonuses</li></ul></div><div><h3>Stays</h3><ul><li>Rings and Hall gear</li><li>Unlocked powers</li><li>Awards and prizes</li><li>All-time best and gear unlocks</li></ul></div></div>${act}</div>`;
+  }
+
+  private settings(): string {
+    const s = this.game.progress.data.settings;
+    const slide = (n: "music" | "sfx", l: string) =>
+      `<label class="set"><span>${l}</span><input type="range" name="${n}" min="0" max="100" value="${Math.round(s[n] * 100)}"></label>`;
+    const tick = (n: "haptics" | "reducedMotion", l: string) =>
+      `<label class="set"><span>${l}</span><input type="checkbox" name="${n}" ${s[n] ? "checked" : ""}></label>`;
+    const q = (["auto", "low", "medium", "high"] as const)
+      .map(
+        (v) =>
+          `<button data-a="quality" data-v="${v}" aria-pressed="${s.quality === v}">${v[0].toUpperCase() + v.slice(1)}</button>`,
+      )
+      .join("");
+    return `<div class="scroll">${this.paused ? `<button class="big" data-a="close" data-v="">Resume</button>` : ""}${slide("music", "Music")}${slide("sfx", "Sound effects")}${tick("haptics", "Vibration")}${tick("reducedMotion", "Less camera motion")}
+      <h3 class="sub">Graphics</h3><div class="seg" role="group" aria-label="Graphics quality">${q}</div>
+      ${
+        this.paused
+          ? ""
+          : `<h3 class="sub">Move your save</h3><p class="lead">Your progress saves by itself on this device. Use a code to move it to another one.</p>
+      <textarea id="save-code" rows="3" spellcheck="false" aria-label="Save code" placeholder="Paste a save code here"></textarea>
+      <div class="two"><button class="big alt small" data-a="export" data-v="">Copy my code</button><button class="big alt small" data-a="import" data-v="">Load code</button></div>
+      <h3 class="sub">Start over</h3>${this.confirming === "reset" ? `<p class="lead"><b>Erase everything?</b> This removes all progress, including rings, and can't be undone.</p><div class="two"><button class="big alt small" data-a="confirm" data-v="">Keep playing</button><button class="big danger small" data-a="reset" data-v="">Erase it all</button></div>` : `<button class="big alt small" data-a="confirm" data-v="reset">Reset progress</button>`}`
+      }</div>`;
+  }
+}

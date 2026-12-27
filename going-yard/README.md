@@ -1,0 +1,91 @@
+# Going Yard
+
+A portrait, one-thumb browser game: time a swing, watch the ball travel from the ballpark to
+interstellar space, spend the coins, hit it further. It is self-contained in this folder and shares
+nothing with the website in the parent directory.
+
+## Run it
+
+```sh
+npm install
+npm run dev          # game plus the debug panel (tap DBG)
+npm run build        # production PWA in dist/
+npm run preview      # serve dist/
+npm run build:single # one self-contained HTML file in dist-single/ (no offline install)
+```
+
+| Check                       | What it covers                                                    |
+| --------------------------- | ----------------------------------------------------------------- |
+| `npm run typecheck`         | Types                                                             |
+| `npm test`                  | Physics, world generation, economy, saves, prestige, item balance |
+| `npm run test:e2e`          | A real attempt, purchase and reload in Chromium (build first)     |
+| `node e2e/play.mjs offline` | Second launch with no network                                     |
+| `node e2e/play.mjs sizes`   | Small phone to tablet layouts                                     |
+| `npm run sim`               | Bot careers at three skill levels, for tuning the economy         |
+
+## Stack
+
+Three.js, TypeScript and Vite, with plain DOM and CSS for menus. Three.js gives real depth, lighting
+and shadows at a small download (about 200 kB gzipped for the whole script). A 2D engine such as
+Phaser would have had to fake the camera work; a full engine such as Unity or Babylon would load much
+more on a phone. Menus are DOM so they get crisp text, scrolling and accessibility for free. All art
+is built in code and all audio is synthesized, so there are no asset files to license or load.
+
+## Structure
+
+```
+src/config   every number and content table: balance, upgrades, objects, abilities, gear, places
+src/sim      the game rules, with no rendering or browser code: hitting, flight, terrain, economy
+src/state    save format, validation, progression, Hall of Fame
+src/render   Three.js: world, objects, characters, camera, particles
+src/audio    synthesized effects and music
+src/ui       menus and HUD
+src/debug    developer panel; loaded only in dev and absent from production builds
+src/game.ts  connects them and owns the frame loop
+```
+
+## Decisions worth knowing
+
+- **The simulation is separate from the picture.** `src/sim` runs in Node. The balance bots and tests
+  play exactly the rules the player gets. Rendering, sound and UI react to events it emits.
+- **Fixed 120 Hz physics.** Results do not depend on frame rate; drawing interpolates between steps.
+  Collisions are swept, so a fast ball cannot pass through an object.
+- **Distance is stretched, not simulated.** The world is a bounded number of units long. Position maps
+  to feet linearly to 2,000 ft, then exponentially, so space is reachable without huge coordinates
+  or ten-minute flights. Distances are arcade thresholds, not astronomy.
+- **Encounters are placed ahead of the ball.** Objects are seeded around the predicted landing area so
+  attempts stay eventful at any power. Repeated launchers weaken, and friction rises after 32 seconds,
+  so every attempt ends.
+- **Only nearby terrain exists.** Chunks, objects and particles are recycled, and repeated props are
+  instanced. In auto mode the quality tier follows measured frame time.
+- **Saves are defensive.** Each is versioned and validated field by field, with a rolling backup used
+  if the main copy is damaged. Add migrations in `src/state/save.ts` when bumping `SAVE_VERSION`.
+
+## Tuning
+
+Change `src/config` and never the logic. `balance.ts` holds physics, timing windows, payouts and
+prestige. Run `npm run sim` afterwards. It prints distance and income by attempt, and when each
+place is first reached. The current target is roughly 1,000,000 ft after 90 to 110 attempts for a
+regular player, and sooner for a sharp one.
+
+## Hall of Fame
+
+Unlocks at 1,000,000 ft and is always optional.
+
+- **Resets:** coins, upgrades, shop gear and the career record.
+- **Keeps:** rings, all-time record, achievements and their gear, lifetime stats, settings.
+- **Gives:** rings (permanent earnings and power), exclusive gear, and a fresh world layout.
+
+## Status
+
+Built: all 16 places, 10 upgrades, six gear slots, eight power-ups, combos, achievements, Hall of
+Fame, audio, PWA and offline play.
+
+Not built:
+
+- Exclusive environments and extra upgrade categories as Hall of Fame rewards.
+- Daily challenges, leaderboards, crafting, skill trees, seasonal events, customization, ghost replay
+  and offline training. These were deferred in the brief.
+
+Not yet verified: frame rate, haptics and sound on physical phones. See
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).

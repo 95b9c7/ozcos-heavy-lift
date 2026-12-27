@@ -1,0 +1,751 @@
+import { ABILITY, type AbilityId } from "../config/abilities";
+import { PHYSICS as P, POWER_BOUNCE as PB } from "../config/balance";
+import { BIOMES } from "../config/biomes";
+import { type ObjectId, SURFACES, type SurfaceId, objectDef } from "../config/objects";
+import { clamp, lerp } from "../core/math";
+import { Rng, hash2 } from "../core/rng";
+import { type BiomeMix, biomeIndexAt, biomeMix, feetAt, xAtFeet } from "./distance";
+import type { Launch } from "./hitting";
+import type { PlayerStats } from "./stats";
+import { groundY } from "./terrain";
+
+export interface WorldObject {
+  uid: number;
+  id: ObjectId;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  hit: boolean;
+  /** Collected or destroyed: stop drawing it. */
+  gone: boolean;
+  /** Seconds since it appeared, for the pop-in animation. */
+  born: number;
+  /** Index of the environment it was made for. */
+  biome: number;
+  spin: number;
+}
+
+export type FlightEvent =
+  | {
+      t: "bounce";
+      x: number;
+      y: number;
+      z: number;
+      speed: number;
+      surface: SurfaceId;
+      power: boolean;
+    }
+  | { t: "roll" }
+  | {
+      t: "touch";
+      id: ObjectId;
+      x: number;
+      y: number;
+      z: number;
+      label: string;
+      good: boolean;
+      smashed: boolean;
+      biome: number;
+    }
+  | { t: "combo"; count: number }
+  | { t: "comboBreak"; count: number }
+  | { t: "ability"; id: AbilityId; free: boolean }
+  | { t: "tapMiss" }
+  | { t: "charge" }
+  | { t: "biome"; index: number }
+  | { t: "stop" };
+
+export const CHUNK = 48;
+const AHEAD = 11;
+const GOOD_LANDING: Partial<Record<ObjectId, number>> = {
+  trampoline: 3,
+  boostPad: 2.4,
+  barrel: 1.2,
+  ramp: 1,
+};
+const BAD_LANDING: Partial<Record<ObjectId, number>> = {
+  mud: 1.6,
+  boulder: 1,
+  tree: 0.8,
+  sandTrap: 0.6,
+};
+const FREE_ORBS: AbilityId[] = ["rocket", "magnet", "gravity", "superBounce"];
+
+/**
+ * One baseball, from the bat to a standstill. Pure simulation: no rendering, audio or DOM.
+ * The live game and the balance simulator both run exactly this code.
+ */
+export class Flight {
+  x = 0.6;
+  y = 1.1;
+  z = 0;
+  vx: number;
+  vy: number;
+  vz: number;
+  spin: number;
+  rolling = false;
+  done = false;
+  time = 0;
+  readonly objects: WorldObject[] = [];
+  readonly events: FlightEvent[] = [];
+
+  combo = 0;
+  maxCombo = 0;
+  coins = 0;
+  gems = 0;
+  coinFt = 0;
+  interactions = 0;
+  smashes = 0;
+  bounces = 0;
+  powerBounces = 0;
+  maxSpeed = 0;
+  maxAltitude = 0;
+  carryX = 0;
+  furthestBiome = 0;
+  charges = PB.baseCharges;
+  /** Remaining uses of each equipped ability this attempt. */
+  readonly uses = new Map<AbilityId, number>();
+  readonly cooldown = new Map<AbilityId, number>();
+  /** Remaining seconds of timed effects. */
+  readonly fx = { rocket: 0, gravity: 0, ghost: 0, magnet: 0 };
+  doubled = false;
+  superArmed = false;
+  meteor = false;
+  /** Launchers used so far. Each one is a little weaker than the last, so attempts always wind down. */
+  boosts = 0;
+
+  private readonly rng: Rng;
+  private readonly ref: number;
+  private uid = 1;
+  private nextChunk = 0;
+  private lock = 0;
+  private armed = false;
+  private sinceBounce = 9;
+  private grace = false;
+  private readonly mix: BiomeMix = { a: 0, b: 0, t: 0 };
+
+  constructor(
+    readonly launch: Launch,
+    readonly stats: PlayerStats,
+    readonly seed: number,
+    abilities: readonly AbilityId[] = [],
+  ) {
+    this.rng = new Rng(seed);
+    this.vx = Math.cos(launch.angle) * launch.speed;
+    this.vy = Math.sin(launch.angle) * launch.speed;
+    this.vz = launch.side;
+    this.spin = launch.spin;
+    this.ref = Math.max(24, launch.speed);
+    for (const id of abilities) this.uses.set(id, ABILITY[id].charges);
+    if (launch.quality === "perfect" || launch.quality === "legendary")
+      this.addCombo(launch.quality === "legendary" ? 3 : 1);
+    this.spawnAhead();
+    this.direct();
+  }
+
+  get speed(): number {
+    return Math.hypot(this.vx, this.vy);
+  }
+  get feet(): number {
+    return feetAt(this.x);
+  }
+  get altitude(): number {
+    return this.y - groundY(this.x, this.z);
+  }
+
+  // ------------------------------------------------------------------ input
+
+  /** One tap during flight. Timed just before landing, it becomes a Power Bounce. */
+  tap(): "power" | "early" | "none" {
+    if (this.done || this.rolling || this.charges <= 0 || this.lock > 0) return "none";
+    if (this.sinceBounce < PB.grace && this.grace) {
+      this.grace = false;
+      this.powerBounce(Math.abs(this.vy) / 0.5);
+      return "power";
+    }
+    if (this.timeToGround() <= PB.window) {
+      this.armed = true;
+      return "power";
+    }
+    if (this.timeToGround() < 0.9) {
+      this.lock = PB.lockout;
+      this.events.push({ t: "tapMiss" });
+      return "early";
+    }
+    return "none";
+  }
+
+  timeToGround(): number {
+    const h = this.altitude;
+    const g = this.gravity();
+    const d = this.vy * this.vy + 2 * g * Math.max(0, h);
+    return (this.vy + Math.sqrt(d)) / g;
+  }
+
+  use(id: AbilityId): boolean {
+    if (this.done || ABILITY[id].auto) return false;
+    if ((this.uses.get(id) ?? 0) <= 0 || (this.cooldown.get(id) ?? 0) > 0) return false;
+    this.uses.set(id, this.uses.get(id)! - 1);
+    this.cooldown.set(id, ABILITY[id].cooldown);
+    this.trigger(id, false);
+    return true;
+  }
+
+  trigger(id: AbilityId, free: boolean): void {
+    this.events.push({ t: "ability", id, free });
+    this.addCombo(1);
+    switch (id) {
+      case "rocket":
+        this.fx.rocket = ABILITY.rocket.duration;
+        this.airborne();
+        this.vy = Math.max(this.vy, 0) + 5 + this.ref * 0.06;
+        break;
+      case "gravity":
+        this.fx.gravity = ABILITY.gravity.duration;
+        break;
+      case "ghost":
+        this.fx.ghost = ABILITY.ghost.duration;
+        break;
+      case "magnet":
+        this.fx.magnet = ABILITY.magnet.duration;
+        break;
+      case "double":
+        this.doubled = true;
+        break;
+      case "superBounce":
+        this.superArmed = true;
+        if (this.rolling) this.land();
+        break;
+      case "meteor":
+        this.meteor = true;
+        if (this.rolling) this.land();
+        else this.vy = Math.min(this.vy, 0) - 40 - this.ref * 0.3;
+        break;
+      case "secondWind":
+        this.airborne();
+        this.vx += 10 + this.ref * 0.2;
+        this.vy = 12 + this.ref * 0.1;
+        break;
+    }
+  }
+
+  // ------------------------------------------------------------------- step
+
+  step(dt: number): void {
+    if (this.done) return;
+    this.time += dt;
+    this.sinceBounce += dt;
+    this.lock = Math.max(0, this.lock - dt);
+    for (const k of ["rocket", "gravity", "ghost", "magnet"] as const)
+      this.fx[k] = Math.max(0, this.fx[k] - dt);
+    for (const [id, t] of this.cooldown) this.cooldown.set(id, Math.max(0, t - dt));
+
+    biomeMix(this.x, this.mix);
+    const { a, b, t } = this.mix;
+    const dragScale = lerp(BIOMES[a].drag, BIOMES[b].drag, t);
+    const fatigue = Math.max(0, this.time - P.fatigueAfter) * 0.2;
+
+    if (this.fx.rocket > 0) this.vx += (24 + this.ref * 0.4) * dt;
+    if (this.rolling) this.roll(dt, fatigue);
+    else {
+      const v = this.speed;
+      const k = ((P.drag * dragScale) / this.stats.aero) * v + fatigue * 0.02;
+      const g = this.gravity();
+      this.vy -= g * dt;
+      this.vy += this.spin * P.lift * this.vx * Math.min(1, 40 / this.ref) * g * dt * 0.5;
+      this.spin *= 1 - 0.5 * dt;
+      this.vx -= this.vx * k * dt;
+      this.vy -= this.vy * k * dt;
+      const h = this.altitude;
+      if (h > P.softCeiling)
+        this.vy -= (h - P.softCeiling) * P.softCeilingPull * dt * (g / P.gravity) * 2;
+    }
+    // Keep the ball in the middle of the corridor so encounters stay fair.
+    this.vz += (-this.z * 0.8 - this.vz * 0.9) * dt;
+    this.vx = clamp(this.vx, 0, P.maxSpeed);
+    this.vy = clamp(this.vy, -P.maxSpeed, P.maxSpeed);
+
+    const px = this.x;
+    const py = this.y;
+    const pz = this.z;
+    this.x += this.vx * dt;
+    this.z += this.vz * dt;
+    if (!this.rolling) this.y += this.vy * dt;
+    this.collide(px, py, pz, dt);
+    if (this.done) return;
+
+    const floor = groundY(this.x, this.z) + P.ballRadius;
+    if (this.rolling) this.y = floor;
+    else if (this.y <= floor && this.vy <= 0) {
+      this.y = floor;
+      this.land();
+    } else if (this.y < floor) this.y = floor;
+
+    const bi = biomeIndexAt(this.x);
+    if (bi > this.furthestBiome) {
+      this.furthestBiome = bi;
+      this.events.push({ t: "biome", index: bi });
+    }
+    this.maxSpeed = Math.max(this.maxSpeed, this.speed);
+    this.maxAltitude = Math.max(this.maxAltitude, this.altitude);
+    if (this.bounces === 0) this.carryX = this.x;
+    this.spawnAhead();
+
+    if (this.rolling && this.vx < P.stopSpeed) this.settle();
+  }
+
+  private gravity(): number {
+    const { a, b, t } = this.mix;
+    return (
+      P.gravity * lerp(BIOMES[a].gravity, BIOMES[b].gravity, t) * (this.fx.gravity > 0 ? 0.34 : 1)
+    );
+  }
+
+  private roll(dt: number, fatigue: number): void {
+    const s = SURFACES[this.surface()];
+    const roll = this.fx.ghost > 0 ? Math.min(s.roll, 5) : s.roll;
+    const slope = groundY(this.x + 1, this.z) - groundY(this.x - 1, this.z);
+    this.vx -= (roll / this.stats.roll + slope * 2 + fatigue * 8) * dt;
+    this.vx -= (this.vx * P.rollLinear * (roll / 5) * dt) / Math.sqrt(this.stats.roll);
+    this.vy = 0;
+  }
+
+  private settle(): void {
+    if ((this.uses.get("secondWind") ?? 0) > 0) {
+      this.uses.set("secondWind", 0);
+      this.trigger("secondWind", false);
+      return;
+    }
+    this.vx = 0;
+    this.done = true;
+    this.events.push({ t: "stop" });
+  }
+
+  surface(): SurfaceId {
+    for (const o of this.objects) {
+      const d = objectDef(o.id);
+      if (d.role !== "patch") continue;
+      if (Math.abs(o.x - this.x) < d.hx && Math.abs(o.z - this.z) < d.hz + 1)
+        return o.id === "sandTrap" ? "sand" : o.id === "puddle" ? "water" : (o.id as "mud" | "ice");
+    }
+    return this.x < 92 ? "grass" : BIOMES[biomeIndexAt(this.x)].surface;
+  }
+
+  private airborne(): void {
+    if (this.rolling) this.y += 0.05;
+    this.rolling = false;
+  }
+
+  private land(): void {
+    const id = this.surface();
+    const s = SURFACES[id];
+    const impact = Math.max(-this.vy, 0);
+    const save = this.stats.bounce;
+    let e = s.e + (P.maxRestitution - s.e) * Math.min(0.9, save * 0.62);
+    let loss = s.loss / (1 + save * 1.6);
+    if (this.fx.ghost > 0) {
+      e = Math.max(e, 0.72);
+      loss *= 0.4;
+    }
+    // Shallow and fast skips across water. Steep or slow splashes.
+    if (id === "water") {
+      if (this.vx > 20 && impact < this.vx * 0.8) {
+        e = Math.max(e, 0.5);
+        loss *= 0.45;
+      } else loss = Math.min(0.6, loss * 1.7);
+    }
+    this.rolling = false;
+    this.sinceBounce = 0;
+    this.grace = !this.armed;
+    let power = false;
+    if (this.meteor) {
+      this.meteor = false;
+      this.vy = 26 + impact * 0.5 + this.ref * 0.12;
+      this.vx += 8 + this.ref * 0.14;
+      power = true;
+    } else if (this.superArmed) {
+      this.superArmed = false;
+      this.vy = Math.max(30 + this.ref * 0.1, impact * 1.2);
+      this.vx += 5 + this.ref * 0.05;
+      power = true;
+    } else if (this.armed) {
+      this.powerBounce(impact);
+      power = true;
+    } else {
+      this.vy = impact * e;
+      this.vx *= 1 - loss * clamp(0.35 + impact / 40, 0.35, 1);
+    }
+    this.armed = false;
+    this.bounces++;
+    if (impact > 1.5 || power)
+      this.events.push({
+        t: "bounce",
+        x: this.x,
+        y: this.y,
+        z: this.z,
+        speed: impact,
+        surface: id,
+        power,
+      });
+    if (this.vy < P.minBounceSpeed) {
+      this.rolling = true;
+      this.vy = 0;
+      this.events.push({ t: "roll" });
+    } else this.direct();
+  }
+
+  private zest(): number {
+    return 1 / (1 + this.boosts++ * PB.fade);
+  }
+
+  private powerBounce(impact: number): void {
+    this.charges--;
+    this.powerBounces++;
+    const z = this.zest();
+    this.vy = Math.max(9, impact * lerp(0.74, PB.restitution, z));
+    this.vx = this.vx * (1 + 0.04 * z) + (2 + this.ref * 0.03) * z;
+    this.airborne();
+    this.addCombo(2);
+  }
+
+  private addCombo(n: number): void {
+    const before = Math.floor(this.combo / PB.comboPerRefill);
+    this.combo += n;
+    this.maxCombo = Math.max(this.maxCombo, this.combo);
+    this.events.push({ t: "combo", count: this.combo });
+    if (Math.floor(this.combo / PB.comboPerRefill) > before && this.charges < PB.maxCharges) {
+      this.charges++;
+      this.events.push({ t: "charge" });
+    }
+  }
+
+  // -------------------------------------------------------------- collisions
+
+  /** Swept sphere against boxes: the whole path this step is tested, so speed cannot tunnel. */
+  private collide(px: number, py: number, pz: number, dt: number): void {
+    const dx = this.x - px;
+    const dy = this.y - py;
+    const dz = this.z - pz;
+    const magnet = this.fx.magnet > 0;
+    for (const o of this.objects) {
+      o.born += dt;
+      o.x += o.vx * dt;
+      if (o.hit) continue;
+      const far = o.x - px;
+      if (far > 45 || far < -45) continue;
+      const d = objectDef(o.id);
+      if (d.role === "patch") continue;
+      if (d.role === "pickup" && magnet) {
+        const rx = this.x - o.x;
+        const ry = this.y - o.y;
+        const rz = this.z - o.z;
+        if (Math.hypot(rx, ry, rz) < 34) {
+          const pull = 1 - Math.exp(-14 * dt);
+          o.x += rx * pull + this.vx * dt;
+          o.y += ry * pull;
+          o.z += rz * pull;
+        }
+      }
+      const reach = P.ballRadius + (d.role === "pickup" ? 1.5 : 0.1);
+      if (this.sweep(px, py, pz, dx, dy, dz, o, d.hx + reach, d.hy + reach, d.hz + reach))
+        this.touch(o);
+      if (this.done) return;
+    }
+  }
+
+  private sweep(
+    px: number,
+    py: number,
+    pz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    o: WorldObject,
+    hx: number,
+    hy: number,
+    hz: number,
+  ): boolean {
+    let t0 = 0;
+    let t1 = 1;
+    const axis = (p: number, d: number, c: number, h: number): boolean => {
+      if (Math.abs(d) < 1e-9) return Math.abs(p - c) <= h;
+      let a = (c - h - p) / d;
+      let b = (c + h - p) / d;
+      if (a > b) [a, b] = [b, a];
+      t0 = Math.max(t0, a);
+      t1 = Math.min(t1, b);
+      return t0 <= t1;
+    };
+    return axis(px, dx, o.x, hx) && axis(py, dy, o.y, hy) && axis(pz, dz, o.z, hz);
+  }
+
+  private touch(o: WorldObject): void {
+    const d = objectDef(o.id);
+    const r = this.ref;
+    let smashed = false;
+    let good = true;
+    if (this.fx.ghost > 0 && d.role === "block") return;
+    o.hit = true;
+
+    if (d.role === "pickup") {
+      if (o.id === "orb") this.trigger(this.rng.pick(FREE_ORBS), true);
+      else {
+        const worth = o.id === "gem" ? 8 : 1;
+        if (o.id === "gem") this.gems++;
+        else this.coins++;
+        this.coinFt = Math.max(this.coinFt, feetAt(o.x));
+        if (worth > 1) this.addCombo(1);
+      }
+    } else if (d.role === "zone") {
+      this.airborne();
+      if (o.id === "windTunnel") {
+        const z = this.zest();
+        this.vx += (6 + r * 0.08) * z;
+        this.vy = Math.max(this.vy, 0) + (8 + r * 0.05) * z;
+      } else this.fx.gravity = Math.max(this.fx.gravity, 3);
+      this.addCombo(1);
+    } else if (d.role === "launch") {
+      this.airborne();
+      const up = Math.abs(this.vy);
+      const z = this.zest();
+      const bounce = up * lerp(0.62, 0.98, z);
+      switch (o.id) {
+        case "trampoline":
+        case "cloudTramp":
+          this.vy = Math.max(10 + (9 + r * 0.08) * z, bounce);
+          this.vx += (2 + r * 0.03) * z;
+          break;
+        case "boostPad":
+          this.vx += 3 + (5 + r * 0.14) * z;
+          this.vy = Math.max(8, bounce * 0.7);
+          break;
+        case "speedRing":
+          this.vx += 2 + (5 + r * 0.11) * z;
+          this.vy = Math.max(this.vy * 0.5, 3 + r * 0.02);
+          break;
+        case "barrel":
+          smashed = true;
+          this.vx += 2 + (5 + r * 0.1) * z;
+          this.vy = Math.max(11 + (10 + r * 0.1) * z, bounce);
+          break;
+        case "ramp":
+          this.vy = Math.max(8 + Math.min(this.vx * 0.36, 45) * z, bounce);
+          break;
+        default:
+          this.vy = Math.max(8 + (7 + r * 0.06) * z, bounce);
+          this.vx += (3 + r * 0.05) * z;
+          smashed = o.id === "satellite";
+      }
+      this.addCombo(1);
+      this.direct();
+    } else {
+      // A big enough hit barely notices what it breaks. Nothing ever turns the ball around.
+      const heft = clamp(this.vx / 160, 0, 0.6);
+      const keep = d.keep ?? 1;
+      this.vx *= keep + (1 - keep) * heft;
+      smashed = d.role === "smash" || this.vx > 26;
+      if (o.id === "fence" && this.vx < 9) {
+        // Too slow to break the wall: drop at its foot. Clearing it is the first real goal.
+        this.vx *= 0.25;
+        this.x = o.x - d.hx - P.ballRadius - 0.15;
+        smashed = false;
+        good = false;
+        o.hit = this.vx < P.stopSpeed;
+      } else if (d.role === "smash") {
+        this.smashes++;
+        this.addCombo(1);
+        if (this.vy < 0 && !this.rolling) this.vy *= 0.8;
+      } else {
+        good = false;
+        this.airborne();
+        this.vy = Math.max(5, Math.abs(this.vy) * 0.55);
+        if (this.combo > 0) {
+          this.events.push({ t: "comboBreak", count: this.combo });
+          this.combo = Math.floor(this.combo / 2);
+        }
+      }
+    }
+    o.gone = smashed || d.role === "pickup";
+    if (good && d.role !== "pickup") this.interactions++;
+    this.events.push({
+      t: "touch",
+      id: o.id,
+      x: o.x,
+      y: o.y,
+      z: o.z,
+      label: d.label,
+      good,
+      smashed,
+      biome: o.biome,
+    });
+  }
+
+  // ---------------------------------------------------------------- spawning
+
+  private add(id: ObjectId, x: number, y: number | null, z: number): WorldObject {
+    const d = objectDef(id);
+    const o: WorldObject = {
+      uid: this.uid++,
+      id,
+      x,
+      z,
+      y: y ?? groundY(x, z) + d.hy,
+      vx: d.speed ? (z < 0 ? -d.speed : d.speed) : 0,
+      hit: false,
+      gone: false,
+      born: 0,
+      biome: biomeIndexAt(x),
+      spin: this.rng.range(0, Math.PI * 2),
+    };
+    this.objects.push(o);
+    return o;
+  }
+
+  private spawnAhead(): void {
+    const here = Math.floor(this.x / CHUNK);
+    if (this.nextChunk > here + AHEAD) return;
+    // Retire what is behind the camera.
+    const cut = this.x - 40;
+    let w = 0;
+    for (const o of this.objects) if (o.x > cut || o.id === "fence") this.objects[w++] = o;
+    this.objects.length = w;
+    while (this.nextChunk <= here + AHEAD) this.spawnChunk(this.nextChunk++);
+  }
+
+  private spawnChunk(i: number): void {
+    const rng = new Rng(hash2(this.seed, i));
+    const x0 = i * CHUNK;
+    if (i === 1) this.add("fence", 92, null, 0);
+    const bi = biomeIndexAt(x0 + CHUNK * 0.5);
+    const b = BIOMES[bi];
+    const luck = this.stats.luck;
+    const table = { ...b.objects };
+    for (const k of Object.keys(table) as ObjectId[]) {
+      const role = objectDef(k).role;
+      if (role === "launch") table[k] = table[k]! * (1 + luck * 1.6);
+      if (role === "block" || role === "patch") table[k] = table[k]! * (1 - luck);
+    }
+    const slots = 3;
+    for (let s = 0; s < slots; s++) {
+      const x = x0 + ((s + rng.range(0.15, 0.85)) * CHUNK) / slots;
+      const roll = rng.next();
+      if (
+        x < 34 ||
+        Math.abs(x - 92) < 8 ||
+        this.objects.some((o) => Math.abs(o.x - x) < 7 && o.y < 14)
+      )
+        continue;
+      if (roll < 0.6) {
+        const id = rng.weighted(table)!;
+        const lane = objectDef(id).speed ? rng.pick([-3.4, 3.4]) : rng.range(-2.6, 2.6);
+        this.add(id, x, null, lane);
+      } else if (roll < 0.84) {
+        const z = rng.range(-2, 2);
+        for (let c = 0; c < 5; c++)
+          this.add(
+            "coin",
+            x + c * 2.6,
+            groundY(x + c * 2.6, z) + 1.3 + Math.sin((c / 4) * Math.PI) * 1.6,
+            z,
+          );
+      }
+    }
+    if (rng.chance(0.3) && i > 1) {
+      const id = rng.weighted(b.air)!;
+      this.add(id, x0 + rng.range(6, 42), rng.range(16, 95), rng.range(-3, 3));
+    }
+  }
+
+  /**
+   * The encounter director. After each launch or bounce it traces the new arc and seeds it with
+   * things to hit, far enough ahead to appear on the horizon. Luck tilts the odds.
+   */
+  private direct(): void {
+    const near = 100;
+    let x = this.x;
+    let y = this.y;
+    let vx = this.vx;
+    let vy = this.vy;
+    const dt = 1 / 30;
+    const g = this.gravity();
+    const k = (P.drag * BIOMES[biomeIndexAt(x)].drag) / this.stats.aero;
+    const path: [number, number][] = [];
+    for (let i = 0; i < 700; i++) {
+      const drag = k * Math.hypot(vx, vy) * dt;
+      vx -= vx * drag;
+      vy -= g * dt + vy * drag;
+      const h = y - groundY(x, 0);
+      if (h > P.softCeiling)
+        vy -= (h - P.softCeiling) * P.softCeilingPull * dt * (g / P.gravity) * 2;
+      x += vx * dt;
+      y += vy * dt;
+      if (y <= groundY(x, 0) + P.ballRadius) break;
+      path.push([x, y]);
+    }
+    const rng = this.rng;
+    const start = path.findIndex((p) => p[0] > this.x + near);
+    if (start < 0) return;
+    const land = path[path.length - 1];
+    const luck = this.stats.luck;
+
+    // Something at the landing spot.
+    const fate = rng.next();
+    const table =
+      fate < 0.4 + luck * 0.8
+        ? GOOD_LANDING
+        : fate < 0.4 + luck * 0.8 + 0.2 * (1 - luck)
+          ? BAD_LANDING
+          : null;
+    this.clearAround(land[0], 9);
+    if (table && Math.abs(land[0] - 92) > 10)
+      this.add(rng.weighted(table)!, land[0] + rng.range(-1.5, 2.5), null, rng.range(-1, 1));
+
+    // Features along the way.
+    const span = path.length - start;
+    const air = BIOMES[biomeIndexAt(land[0])].air;
+    const count = Math.min(4, 1 + Math.floor(span / 45));
+    for (let n = 0; n < count; n++) {
+      const i = start + Math.floor(((n + rng.range(0.1, 0.8)) / count) * span);
+      const p = path[Math.min(i, path.length - 1)];
+      if (p[1] < 9) continue;
+      const pick = rng.next();
+      if (pick < 0.46) {
+        const wobble = rng.chance(0.7) ? 0 : rng.range(-5, 5);
+        const gap = Math.max(1, Math.round(4 / Math.max(1, this.vx * dt)));
+        for (let c = 0; c < 9; c++) {
+          const q = path[i + c * gap];
+          if (q && q[1] > 3) this.add("coin", q[0], q[1] + wobble, 0);
+        }
+      } else if (pick < 0.54) this.add("gem", p[0], p[1] + rng.range(-2, 2), 0);
+      else if (pick < 0.62) this.add("orb", p[0], p[1] + rng.range(-2, 2), 0);
+      else if (pick < 0.7) this.add("windTunnel", p[0], p[1], 0);
+      else if (pick < 0.76) this.add("lowGrav", p[0], p[1], 0);
+      else if (pick < 0.9 + luck * 0.1) {
+        const id = rng.weighted(air)!;
+        const o = this.add(id, p[0], p[1] - rng.range(1, 7), rng.range(-1.5, 1.5));
+        o.vx = 0;
+      }
+    }
+  }
+
+  private clearAround(x: number, r: number): void {
+    let w = 0;
+    for (const o of this.objects)
+      if (Math.abs(o.x - x) > r || o.id === "fence" || o.y > 14) this.objects[w++] = o;
+    this.objects.length = w;
+  }
+
+  /** Development only. */
+  teleport(ft: number): void {
+    this.x = xAtFeet(ft);
+    this.y = groundY(this.x, 0) + 60;
+    this.vx = Math.max(this.vx, 90);
+    this.vy = 10;
+    this.rolling = false;
+    this.objects.length = 0;
+    this.nextChunk = Math.floor(this.x / CHUNK);
+    this.spawnAhead();
+    this.direct();
+  }
+}

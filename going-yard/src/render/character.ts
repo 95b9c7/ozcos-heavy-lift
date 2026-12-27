@@ -1,0 +1,662 @@
+import * as THREE from "three";
+import { type Look, ITEM, type Slot } from "../config/equipment";
+import { clamp, lerp } from "../core/math";
+import { makeInk, toon } from "./materials";
+
+type V3 = [number, number, number];
+/** Yaw 0 faces +x (the pitcher), 90 faces +z (home plate). Degrees, for readability. */
+export interface Pose {
+  hip: V3;
+  hipYaw: number;
+  chestYaw: number;
+  lean: number;
+  headYaw: number;
+  headPitch: number;
+  rh: V3;
+  lh: V3;
+  rf: V3;
+  lf: V3;
+  /** Bat direction: heading and elevation. */
+  bat: [number, number];
+}
+const mixV = (a: V3, b: V3, t: number): V3 => [
+  lerp(a[0], b[0], t),
+  lerp(a[1], b[1], t),
+  lerp(a[2], b[2], t),
+];
+export function mixPose(a: Pose, b: Pose, t: number): Pose {
+  return {
+    hip: mixV(a.hip, b.hip, t),
+    hipYaw: lerp(a.hipYaw, b.hipYaw, t),
+    chestYaw: lerp(a.chestYaw, b.chestYaw, t),
+    lean: lerp(a.lean, b.lean, t),
+    headYaw: lerp(a.headYaw, b.headYaw, t),
+    headPitch: lerp(a.headPitch, b.headPitch, t),
+    rh: mixV(a.rh, b.rh, t),
+    lh: mixV(a.lh, b.lh, t),
+    rf: mixV(a.rf, b.rf, t),
+    lf: mixV(a.lf, b.lf, t),
+    bat: [lerp(a.bat[0], b.bat[0], t), lerp(a.bat[1], b.bat[1], t)],
+  };
+}
+
+const rad = Math.PI / 180;
+const INK = makeInk(0.018);
+const UP = new THREE.Vector3(0, 1, 0);
+
+const facing = (yaw: number, out = new THREE.Vector3()) =>
+  out.set(Math.cos(yaw * rad), 0, Math.sin(yaw * rad));
+
+function inked(
+  geo: THREE.BufferGeometry,
+  mat: THREE.Material,
+  parent: THREE.Object3D,
+  ink = true,
+): THREE.Mesh {
+  const m = new THREE.Mesh(geo, mat);
+  m.castShadow = true;
+  if (ink) m.add(new THREE.Mesh(geo, INK));
+  parent.add(m);
+  return m;
+}
+
+/** A bone drawn as a tapered tube with round ends. */
+class Limb {
+  readonly mesh: THREE.Mesh;
+  private readonly joint: THREE.Mesh;
+  constructor(parent: THREE.Object3D, r0: number, r1: number, mat: THREE.Material) {
+    this.mesh = inked(new THREE.CylinderGeometry(r1, r0, 1, 12), mat, parent);
+    this.joint = inked(new THREE.SphereGeometry(r1, 12, 9), mat, parent);
+  }
+  set(a: THREE.Vector3, b: THREE.Vector3): void {
+    const d = tmp.copy(b).sub(a);
+    const len = Math.max(1e-4, d.length());
+    this.mesh.position.copy(a).addScaledVector(d, 0.5);
+    this.mesh.scale.set(1, len, 1);
+    this.mesh.quaternion.setFromUnitVectors(UP, d.divideScalar(len));
+    this.joint.position.copy(b);
+  }
+  set material(m: THREE.Material) {
+    this.mesh.material = this.joint.material = m;
+  }
+}
+const tmp = new THREE.Vector3();
+
+/** Two-bone IK: where the elbow or knee goes. Clamps the target when it is out of reach. */
+function joint(
+  root: THREE.Vector3,
+  target: THREE.Vector3,
+  l1: number,
+  l2: number,
+  hint: THREE.Vector3,
+): THREE.Vector3 {
+  const d = target.clone().sub(root);
+  let len = d.length();
+  if (len > (l1 + l2) * 0.999) {
+    len = (l1 + l2) * 0.999;
+    target.copy(root).addScaledVector(d.normalize(), len);
+  } else d.normalize();
+  const along = (l1 * l1 - l2 * l2 + len * len) / (2 * len);
+  const out = Math.sqrt(Math.max(0, l1 * l1 - along * along));
+  const side = hint.clone().addScaledVector(d, -hint.dot(d)).normalize();
+  return root.clone().addScaledVector(d, along).addScaledVector(side, out);
+}
+
+function jerseyTexture(look: Look, name: string, number: string): THREE.CanvasTexture {
+  const cv = document.createElement("canvas");
+  cv.width = 512;
+  cv.height = 256;
+  const g = cv.getContext("2d")!;
+  const css = (n: number) => "#" + n.toString(16).padStart(6, "0");
+  g.fillStyle = css(look.main);
+  g.fillRect(0, 0, 512, 256);
+  g.fillStyle = css(look.accent);
+  if (look.kind === "stripes") for (let x = 6; x < 512; x += 24) g.fillRect(x, 0, 4, 256);
+  if (look.kind === "sash") {
+    g.save();
+    g.transform(1, 0.5, 0, 1, 0, 0);
+    g.fillRect(0, 20, 256, 34);
+    g.restore();
+    g.fillRect(0, 214, 512, 14);
+  }
+  g.fillRect(0, 0, 512, 12);
+  // Buttons and piping down the front seam (u = 0 and u = 1).
+  g.fillRect(0, 0, 5, 256);
+  g.fillRect(507, 0, 5, 256);
+  g.textAlign = "center";
+  g.lineJoin = "round";
+  const word = (t: string, x: number, y: number, size: number) => {
+    g.font = `${size}px "Lilita One", Impact, sans-serif`;
+    g.lineWidth = size * 0.2;
+    g.strokeStyle = css(look.main);
+    g.strokeText(t, x, y);
+    g.fillText(t, x, y);
+  };
+  word(name, 256, 62, 34);
+  word(number, 256, 178, 118);
+  word("GO", 474, 112, 38);
+  word("YD", 40, 112, 38);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+/** Bat model, built along +y from the knob. Also used for the shop thumbnails. */
+export function makeBat(look: Look): THREE.Group {
+  const g = new THREE.Group();
+  const metal = look.kind !== "wood";
+  const body = metal
+    ? new THREE.MeshPhongMaterial({
+        color: look.main,
+        specular: 0xffffff,
+        shininess: 70,
+        emissive: look.glow ?? 0,
+        emissiveIntensity: look.glow ? 0.25 : 0,
+      })
+    : toon(look.main);
+  const accent = toon(look.accent, look.glow ? look.accent : 0);
+  const prof = [
+    [0, 0],
+    [0.034, 0.002],
+    [0.036, 0.02],
+    [0.02, 0.036],
+    [0.018, 0.3],
+    [0.024, 0.42],
+    [0.043, 0.6],
+    [0.05, 0.74],
+    [0.05, 0.9],
+    [0.04, 0.945],
+    [0, 0.955],
+  ];
+  inked(
+    new THREE.LatheGeometry(
+      prof.map(([x, y]) => new THREE.Vector2(x, y)),
+      16,
+    ),
+    body,
+    g,
+  );
+  const band = (y: number, h: number, r: number, m = accent) => {
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 16), m);
+    b.position.y = y;
+    g.add(b);
+  };
+  band(0.17, 0.24, 0.0215);
+  if (look.kind === "wood") band(0.62, 0.012, 0.047);
+  else {
+    band(0.66, 0.03, 0.0485);
+    band(0.72, 0.012, 0.051);
+  }
+  if (look.kind === "plasma") for (let i = 0; i < 4; i++) band(0.58 + i * 0.09, 0.022, 0.054);
+  if (look.kind === "rings")
+    for (let i = 0; i < 3; i++) {
+      const r = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.008, 6, 22), accent);
+      r.position.y = 0.6 + i * 0.13;
+      r.rotation.set(Math.PI / 2 + 0.3, 0.2 * i, 0);
+      g.add(r);
+    }
+  return g;
+}
+
+export type Outfit = Record<Slot, string>;
+
+/**
+ * Cartoon ballplayer. Animation only decides where the hips, hands and feet are.
+ * Knees, elbows, shoulders and the bat follow from that.
+ */
+export class Character {
+  readonly group = new THREE.Group();
+  private readonly skin: THREE.Material;
+  private readonly torso: THREE.Mesh;
+  private readonly pelvis: THREE.Mesh;
+  private readonly head = new THREE.Group();
+  private readonly helmet: THREE.MeshToonMaterial;
+  private readonly extra = new THREE.Group();
+  private readonly arms: Record<"r" | "l", { up: Limb; fore: Limb; hand: THREE.Mesh }>;
+  private readonly legs: Record<"r" | "l", { up: Limb; shin: Limb; shoe: THREE.Group }>;
+  private readonly batPivot = new THREE.Group();
+  private cape: THREE.Mesh | null = null;
+  private outfit = "";
+
+  constructor(
+    private readonly name: string,
+    private readonly number: string,
+    skin = 0xf0b58a,
+    hair = 0x4a2d1c,
+    private readonly withBat = true,
+  ) {
+    const g = this.group;
+    this.skin = toon(skin);
+    const white = toon(0xffffff);
+    this.torso = inked(new THREE.CylinderGeometry(0.27, 0.215, 0.56, 22, 1), white, g);
+    this.torso.scale.z = 0.78;
+    const shoulders = inked(new THREE.SphereGeometry(0.27, 20, 12), white, this.torso);
+    shoulders.position.y = 0.27;
+    shoulders.scale.y = 0.42;
+    this.pelvis = inked(new THREE.SphereGeometry(0.225, 18, 12), white, g);
+    this.pelvis.scale.set(1, 0.72, 0.84);
+    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.222, 0.222, 0.07, 20), toon(0x22252e));
+    belt.position.y = -0.27;
+    this.torso.add(belt);
+
+    this.helmet = toon(0xd8322f);
+    const h = this.head;
+    g.add(h);
+    inked(new THREE.SphereGeometry(0.265, 24, 18), this.skin, h);
+    const shell = inked(
+      new THREE.SphereGeometry(0.295, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.52),
+      this.helmet,
+      h,
+    );
+    shell.position.y = 0.035;
+    shell.rotation.x = -0.1;
+    const brim = inked(
+      new THREE.CylinderGeometry(0.2, 0.2, 0.028, 20, 1, false, -Math.PI / 2, Math.PI),
+      this.helmet,
+      h,
+    );
+    brim.position.set(0, 0.075, 0.235);
+    brim.scale.z = 0.95;
+    brim.rotation.x = 0.14;
+    if (withBat) {
+      const flap = inked(new THREE.SphereGeometry(0.12, 14, 10), this.helmet, h);
+      flap.position.set(0.235, -0.04, 0);
+      flap.scale.set(0.45, 1, 0.9);
+    }
+    const hairM = toon(hair);
+    const nape = new THREE.Mesh(new THREE.SphereGeometry(0.262, 16, 12), hairM);
+    nape.position.set(0, -0.03, -0.035);
+    h.add(nape);
+    const eyeM = toon(0x1b2036);
+    for (const s of [-1, 1]) {
+      const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.062, 12, 10), toon(0xffffff));
+      sclera.position.set(s * 0.09, 0.012, 0.222);
+      sclera.scale.set(0.85, 1.1, 0.5);
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8), eyeM);
+      pupil.position.set(s * 0.084, 0.012, 0.25);
+      pupil.scale.set(0.9, 1.25, 0.5);
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.022, 0.03), hairM);
+      brow.position.set(s * 0.092, 0.088, 0.243);
+      brow.rotation.z = -s * 0.16;
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), this.skin);
+      ear.position.set(s * 0.26, -0.02, 0);
+      h.add(sclera, pupil, brow, ear);
+    }
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 8), this.skin);
+    nose.position.set(0, -0.045, 0.268);
+    const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.011, 6, 12, Math.PI), eyeM);
+    mouth.position.set(0.012, -0.095, 0.238);
+    mouth.rotation.z = Math.PI + 0.12;
+    h.add(nose, mouth, this.extra);
+
+    const arm = () => ({
+      up: new Limb(g, 0.092, 0.08, white),
+      fore: new Limb(g, 0.068, 0.058, this.skin),
+      hand: inked(new THREE.SphereGeometry(0.088, 14, 10), white, g),
+    });
+    this.arms = { r: arm(), l: arm() };
+    const leg = () => {
+      const shoe = new THREE.Group();
+      g.add(shoe);
+      const upper = inked(new THREE.SphereGeometry(0.1, 14, 10), white, shoe);
+      upper.scale.set(1, 0.8, 1.75);
+      upper.position.set(0, 0.075, 0.055);
+      const sole = inked(new THREE.BoxGeometry(0.19, 0.045, 0.36), white, shoe);
+      sole.position.set(0, 0.0225, 0.055);
+      return { up: new Limb(g, 0.135, 0.105, white), shin: new Limb(g, 0.1, 0.068, white), shoe };
+    };
+    this.legs = { r: leg(), l: leg() };
+    g.add(this.batPivot);
+  }
+
+  dress(o: Outfit): void {
+    const key = Object.values(o).join();
+    if (key === this.outfit) return;
+    this.outfit = key;
+    const look = (s: Slot) => ITEM[o[s]].look;
+    const uni = look("uniform");
+    const tex = jerseyTexture(uni, this.name, this.number);
+    const shirt = toon(0xffffff, uni.glow ?? 0);
+    shirt.map = tex;
+    this.torso.material = shirt;
+    const plain = toon(uni.main, uni.glow ?? 0);
+    (this.torso.children[1] as THREE.Mesh).material = plain;
+    this.pelvis.material = plain;
+    this.helmet.color.set(uni.accent);
+    const sock = toon(uni.accent);
+    const glove = toon(look("gloves").main, look("gloves").glow ?? 0);
+    const shoe = toon(look("cleats").main, look("cleats").glow ?? 0);
+    const sole = toon(look("cleats").accent);
+    for (const s of ["r", "l"] as const) {
+      this.arms[s].up.material = plain;
+      this.arms[s].hand.material = glove;
+      this.legs[s].up.material = plain;
+      this.legs[s].shin.material = sock;
+      (this.legs[s].shoe.children[0] as THREE.Mesh).material = shoe;
+      (this.legs[s].shoe.children[1] as THREE.Mesh).material = sole;
+    }
+    this.batPivot.clear();
+    if (this.withBat) {
+      const bat = makeBat(look("bat"));
+      bat.scale.setScalar(1.18);
+      bat.position.y = -0.1;
+      this.batPivot.add(bat);
+    }
+    this.extra.clear();
+    if (this.cape) this.group.remove(this.cape);
+    this.cape = null;
+    if (this.withBat) this.accessorize(look("accessory"));
+  }
+
+  private accessorize(l: Look): void {
+    const m = toon(l.main, l.glow ?? 0);
+    const a = toon(l.accent, l.glow ?? 0);
+    switch (l.kind) {
+      case "shades":
+        for (const s of [-1, 1]) {
+          const lens = inked(new THREE.SphereGeometry(0.075, 12, 8), m, this.extra);
+          lens.position.set(s * 0.09, 0.015, 0.238);
+          lens.scale.set(1, 0.72, 0.4);
+        }
+        inked(new THREE.BoxGeometry(0.5, 0.022, 0.03), a, this.extra, false).position.set(
+          0,
+          0.045,
+          0.2,
+        );
+        break;
+      case "chain": {
+        const c = inked(new THREE.TorusGeometry(0.17, 0.024, 8, 22), m, this.extra);
+        c.position.set(0, -0.27, 0.03);
+        c.rotation.x = Math.PI / 2 - 0.45;
+        break;
+      }
+      case "cape": {
+        const geo = new THREE.PlaneGeometry(0.62, 0.95, 6, 8);
+        geo.translate(0, -0.475, 0);
+        this.cape = new THREE.Mesh(geo, toon(l.main, 0, THREE.DoubleSide));
+        this.cape.castShadow = true;
+        this.group.add(this.cape);
+        break;
+      }
+      case "halo": {
+        const h = new THREE.Mesh(
+          new THREE.TorusGeometry(0.21, 0.026, 8, 26),
+          new THREE.MeshBasicMaterial({ color: 0xffe59a }),
+        );
+        h.position.y = 0.46;
+        h.rotation.x = Math.PI / 2 - 0.2;
+        this.extra.add(h);
+        break;
+      }
+      case "crown": {
+        const band = inked(new THREE.CylinderGeometry(0.2, 0.185, 0.11, 18), m, this.extra);
+        band.position.y = 0.36;
+        for (let i = 0; i < 6; i++) {
+          const t = (i / 6) * Math.PI * 2;
+          const p = inked(new THREE.ConeGeometry(0.055, 0.14, 6), m, this.extra);
+          p.position.set(Math.sin(t) * 0.17, 0.47, Math.cos(t) * 0.17);
+          const j = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 6), a);
+          j.position.set(Math.sin(t) * 0.17, 0.555, Math.cos(t) * 0.17);
+          this.extra.add(j);
+        }
+      }
+    }
+  }
+
+  pose(p: Pose, time: number): void {
+    const hip = new THREE.Vector3(...p.hip);
+    const f = facing(p.chestYaw);
+    const chest = hip
+      .clone()
+      .add(
+        new THREE.Vector3(
+          f.x * Math.sin(p.lean * rad),
+          Math.cos(p.lean * rad),
+          f.z * Math.sin(p.lean * rad),
+        ).multiplyScalar(0.36),
+      );
+    this.torso.position.copy(chest);
+    this.torso.rotation.set(p.lean * rad, Math.atan2(f.x, f.z), 0, "YXZ");
+    this.pelvis.position.copy(hip);
+    const hf = facing(p.hipYaw);
+    this.pelvis.rotation.y = Math.atan2(hf.x, hf.z);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.torso.quaternion);
+    this.head.position.copy(chest).addScaledVector(up, 0.57);
+    const look = facing(p.headYaw);
+    this.head.rotation.set(p.headPitch * rad, Math.atan2(look.x, look.z), 0, "YXZ");
+
+    const right = new THREE.Vector3(-f.z, 0, f.x);
+    for (const s of ["r", "l"] as const) {
+      const sign = s === "r" ? 1 : -1;
+      const sh = chest
+        .clone()
+        .addScaledVector(up, 0.22)
+        .addScaledVector(right, sign * 0.265);
+      const hand = new THREE.Vector3(...(s === "r" ? p.rh : p.lh));
+      const hint = new THREE.Vector3(0, -1, 0)
+        .addScaledVector(right, sign * 0.55)
+        .addScaledVector(f, -0.25);
+      const el = joint(sh, hand, 0.29, 0.29, hint);
+      this.arms[s].up.set(sh, el);
+      this.arms[s].fore.set(el, hand);
+      this.arms[s].hand.position.copy(hand);
+
+      const hr = new THREE.Vector3(-hf.z, 0, hf.x);
+      const root = hip
+        .clone()
+        .addScaledVector(hr, sign * 0.115)
+        .add(new THREE.Vector3(0, -0.05, 0));
+      const foot = new THREE.Vector3(...(s === "r" ? p.rf : p.lf));
+      const ankle = foot.clone().add(new THREE.Vector3(0, 0.12, 0));
+      const knee = joint(root, ankle, 0.35, 0.36, hf.clone().addScaledVector(hr, sign * 0.35));
+      this.legs[s].up.set(root, knee);
+      this.legs[s].shin.set(knee, ankle);
+      this.legs[s].shoe.position.set(ankle.x, ankle.y - 0.12, ankle.z);
+      this.legs[s].shoe.rotation.y = Math.atan2(hf.x, hf.z);
+    }
+
+    const th = p.bat[0] * rad;
+    const el = p.bat[1] * rad;
+    this.batPivot.position.set(...p.rh).lerp(new THREE.Vector3(...p.lh), 0.5);
+    this.batPivot.quaternion.setFromUnitVectors(
+      UP,
+      new THREE.Vector3(Math.cos(th) * Math.cos(el), Math.sin(el), Math.sin(th) * Math.cos(el)),
+    );
+
+    if (this.cape) {
+      const pos = this.cape.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const y = -pos.getY(i);
+        pos.setZ(i, -0.05 - y * 0.24 - Math.sin(time * 3.2 + y * 5 + pos.getX(i) * 2) * 0.06 * y);
+      }
+      pos.needsUpdate = true;
+      this.cape.geometry.computeVertexNormals();
+      this.cape.position.copy(chest).addScaledVector(up, 0.28).addScaledVector(f, -0.2);
+      this.cape.rotation.copy(this.torso.rotation);
+    }
+  }
+}
+
+// ------------------------------------------------------------------- batting
+
+const STANCE: Pose = {
+  hip: [-0.06, 0.72, 0],
+  hipYaw: 78,
+  chestYaw: 98,
+  lean: 14,
+  headYaw: 14,
+  headPitch: 4,
+  rh: [-0.3, 1.27, 0.17],
+  lh: [-0.25, 1.18, 0.19],
+  rf: [-0.36, 0, -0.02],
+  lf: [0.32, 0, 0],
+  bat: [205, 62],
+};
+const LOAD: Pose = {
+  hip: [-0.14, 0.7, 0],
+  hipYaw: 92,
+  chestYaw: 118,
+  lean: 16,
+  headYaw: 10,
+  headPitch: 5,
+  rh: [-0.42, 1.31, 0.08],
+  lh: [-0.37, 1.22, 0.12],
+  rf: [-0.36, 0, -0.02],
+  lf: [0.3, 0.1, 0.04],
+  bat: [212, 50],
+};
+const CONTACT: Pose = {
+  hip: [0.1, 0.68, 0.04],
+  hipYaw: 18,
+  chestYaw: 30,
+  lean: 10,
+  headYaw: 30,
+  headPitch: 16,
+  rh: [0.36, 0.98, 0.42],
+  lh: [0.42, 0.97, 0.34],
+  rf: [-0.34, 0.03, -0.06],
+  lf: [0.5, 0, 0.04],
+  bat: [84, 0],
+};
+const FOLLOW: Pose = {
+  hip: [0.14, 0.72, 0],
+  hipYaw: -8,
+  chestYaw: -38,
+  lean: 2,
+  headYaw: 0,
+  headPitch: -14,
+  rh: [0.2, 1.36, -0.22],
+  lh: [0.14, 1.32, -0.28],
+  rf: [-0.28, 0.05, -0.04],
+  lf: [0.5, 0, 0.04],
+  bat: [-150, 28],
+};
+
+export class Batter extends Character {
+  /** 0 stance, 1 loaded. */
+  load = 0;
+  /** Seconds since the swing began, or -1. */
+  swing = -1;
+  cheer = 0;
+
+  update(time: number, dt: number, contactAt: number): void {
+    const breathe = Math.sin(time * 2.1);
+    let p = mixPose(STANCE, LOAD, this.load);
+    p.hip = [p.hip[0] + Math.sin(time * 1.3) * 0.012, p.hip[1] + breathe * 0.008, p.hip[2]];
+    p.bat = [
+      p.bat[0] + Math.sin(time * 3.1) * 9 * (1 - this.load),
+      p.bat[1] + Math.cos(time * 3.1) * 6 * (1 - this.load),
+    ];
+    p.rh = [p.rh[0], p.rh[1] + breathe * 0.012, p.rh[2]];
+    p.lh = [p.lh[0], p.lh[1] + breathe * 0.012, p.lh[2]];
+    if (this.swing >= 0) {
+      this.swing += dt;
+      if (this.swing < contactAt) p = mixPose(p, CONTACT, (this.swing / contactAt) ** 1.4);
+      else {
+        const t = clamp((this.swing - contactAt) / 0.3, 0, 1);
+        p = mixPose(CONTACT, FOLLOW, 1 - (1 - t) ** 3);
+      }
+    }
+    if (this.cheer > 0) {
+      this.cheer -= dt;
+      const j = Math.abs(Math.sin(this.cheer * 9)) * 0.16 * Math.min(1, this.cheer * 2);
+      for (const v of [p.hip, p.rh, p.lh, p.rf, p.lf]) v[1] += j;
+    }
+    this.pose(p, time);
+  }
+}
+
+// ------------------------------------------------------------------ pitching
+
+// Authored facing +x, then the whole pitcher is turned around.
+const SET: Pose = {
+  hip: [0, 0.74, 0],
+  hipYaw: 60,
+  chestYaw: 60,
+  lean: 6,
+  headYaw: 5,
+  headPitch: 6,
+  rh: [0.2, 1.12, 0.2],
+  lh: [0.22, 1.12, 0.12],
+  rf: [-0.12, 0, 0.12],
+  lf: [0.12, 0, -0.04],
+  bat: [0, 0],
+};
+const KICK: Pose = {
+  hip: [-0.06, 0.76, 0],
+  hipYaw: 95,
+  chestYaw: 105,
+  lean: 2,
+  headYaw: 5,
+  headPitch: 4,
+  rh: [-0.05, 1.2, 0.26],
+  lh: [0.14, 1.2, 0.24],
+  rf: [-0.12, 0, 0.1],
+  lf: [0.2, 0.52, 0.16],
+  bat: [0, 0],
+};
+const COCK: Pose = {
+  hip: [0.26, 0.64, 0],
+  hipYaw: 50,
+  chestYaw: 92,
+  lean: 0,
+  headYaw: 0,
+  headPitch: 4,
+  rh: [-0.42, 1.5, 0.12],
+  lh: [0.7, 1.16, -0.04],
+  rf: [-0.3, 0.02, 0.1],
+  lf: [0.72, 0, -0.04],
+  bat: [0, 0],
+};
+const RELEASE: Pose = {
+  hip: [0.42, 0.62, 0],
+  hipYaw: 0,
+  chestYaw: -14,
+  lean: 24,
+  headYaw: 0,
+  headPitch: 2,
+  rh: [0.84, 1.46, 0.26],
+  lh: [0.42, 1.02, -0.3],
+  rf: [-0.34, 0.1, 0.06],
+  lf: [0.78, 0, -0.04],
+  bat: [0, 0],
+};
+const FINISH: Pose = {
+  hip: [0.5, 0.62, 0],
+  hipYaw: -14,
+  chestYaw: -46,
+  lean: 46,
+  headYaw: 0,
+  headPitch: -8,
+  rh: [0.72, 0.62, -0.26],
+  lh: [0.24, 0.98, -0.36],
+  rf: [-0.06, 0.24, 0.24],
+  lf: [0.78, 0, -0.04],
+  bat: [0, 0],
+};
+export const WINDUP = 1.0;
+const KEYS: [number, Pose][] = [
+  [0, SET],
+  [0.42, KICK],
+  [0.8, COCK],
+  [WINDUP, RELEASE],
+  [WINDUP + 0.28, FINISH],
+  [WINDUP + 1.3, SET],
+];
+
+export class Pitcher extends Character {
+  update(clock: number, time: number): void {
+    let p = SET;
+    for (let i = 0; i < KEYS.length - 1; i++) {
+      const [t0, a] = KEYS[i];
+      const [t1, b] = KEYS[i + 1];
+      if (clock >= t0 && clock < t1) {
+        const t = (clock - t0) / (t1 - t0);
+        p = mixPose(a, b, t * t * (3 - 2 * t));
+      }
+    }
+    p = { ...p, hip: [p.hip[0], p.hip[1] + Math.sin(time * 1.9) * 0.008, p.hip[2]] };
+    this.pose(p, time);
+  }
+}
