@@ -48,6 +48,10 @@ body {
   height: 100%;
   display: block;
 }
+/* Critical-hit panels fill the screen, so the HUD steps aside for them. */
+#app.cut #ui {
+  visibility: hidden;
+}
 /* Only the play surface swallows gestures. Panels still scroll, select and zoom. */
 #stage,
 .hud,
@@ -1464,4 +1468,8 @@ textarea {
   .final {
     animation: none;
   }
+}
+
+.preview {
+  margin-top: 14px;
 }

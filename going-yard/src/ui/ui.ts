@@ -229,6 +229,9 @@ export class UI {
         p.commit();
         this.draw();
         break;
+      case "critical":
+        game.previewCritical();
+        break;
       case "export": {
         const box = this.el.panel.querySelector<HTMLTextAreaElement>("#save-code")!;
         box.value = exportSave(p.data);
@@ -262,7 +265,8 @@ export class UI {
   private input(t: HTMLInputElement): void {
     const s = this.game.progress.data.settings;
     if (t.name === "music" || t.name === "sfx") s[t.name] = Number(t.value) / 100;
-    else if (t.name === "haptics" || t.name === "reducedMotion") s[t.name] = t.checked;
+    else if (t.name === "haptics" || t.name === "reducedMotion" || t.name === "impactFrames")
+      s[t.name] = t.checked;
     else return;
     this.game.applySettings();
     this.game.progress.commit();
@@ -708,7 +712,7 @@ export class UI {
     const s = this.game.progress.data.settings;
     const slide = (n: "music" | "sfx", l: string) =>
       `<label class="set"><span>${l}</span><input type="range" name="${n}" min="0" max="100" value="${Math.round(s[n] * 100)}"></label>`;
-    const tick = (n: "haptics" | "reducedMotion", l: string) =>
+    const tick = (n: "haptics" | "reducedMotion" | "impactFrames", l: string) =>
       `<label class="set"><span>${l}</span><input type="checkbox" name="${n}" ${s[n] ? "checked" : ""}></label>`;
     const q = (["auto", "low", "medium", "high"] as const)
       .map(
@@ -716,7 +720,7 @@ export class UI {
           `<button data-a="quality" data-v="${v}" aria-pressed="${s.quality === v}">${v[0].toUpperCase() + v.slice(1)}</button>`,
       )
       .join("");
-    return `<div class="scroll">${this.paused ? `<button class="big" data-a="close" data-v="">Resume</button>` : ""}${slide("music", "Music")}${slide("sfx", "Sound effects")}${tick("haptics", "Vibration")}${tick("reducedMotion", "Less camera motion")}
+    return `<div class="scroll">${this.paused ? `<button class="big" data-a="close" data-v="">Resume</button>` : ""}${slide("music", "Music")}${slide("sfx", "Sound effects")}${tick("haptics", "Vibration")}${tick("impactFrames", "Critical hit flashes")}${tick("reducedMotion", "Less motion, no flashes")}${this.paused || this.game.phase !== "home" ? "" : `<button class="big alt small preview" data-a="critical" data-v="">Preview a critical hit</button>`}
       <h3 class="sub">Graphics</h3><div class="seg" role="group" aria-label="Graphics quality">${q}</div>
       ${
         this.paused

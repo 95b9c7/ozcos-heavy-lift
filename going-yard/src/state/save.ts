@@ -12,6 +12,8 @@ export interface Settings {
   sfx: number;
   haptics: boolean;
   reducedMotion: boolean;
+  /** Full-screen ink panels on critical hits. */
+  impactFrames: boolean;
   quality: "auto" | "low" | "medium" | "high";
 }
 export interface LifetimeStats {
@@ -83,7 +85,14 @@ export function newSave(): SaveData {
       totalFt: 0,
       totalCoins: 0,
     },
-    settings: { music: 0.6, sfx: 0.9, haptics: true, reducedMotion: false, quality: "auto" },
+    settings: {
+      music: 0.6,
+      sfx: 0.9,
+      haptics: true,
+      reducedMotion: false,
+      impactFrames: true,
+      quality: "auto",
+    },
     tutorial: 0,
   };
 }
@@ -148,6 +157,7 @@ export function validate(raw: unknown): SaveData | null {
     s.settings.music = num(c.music, s.settings.music, 1);
     s.settings.sfx = num(c.sfx, s.settings.sfx, 1);
     if (typeof c.haptics === "boolean") s.settings.haptics = c.haptics;
+    if (typeof c.impactFrames === "boolean") s.settings.impactFrames = c.impactFrames;
     if (typeof c.reducedMotion === "boolean") s.settings.reducedMotion = c.reducedMotion;
     if (["auto", "low", "medium", "high"].includes(c.quality as string))
       s.settings.quality = c.quality as Settings["quality"];

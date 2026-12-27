@@ -56,6 +56,10 @@ src/game.ts  connects them and owns the frame loop
 - **Encounters are placed ahead of the ball.** Objects are seeded around the predicted landing area so
   attempts stay eventful at any power. Repeated launchers weaken, and friction rises after 32 seconds,
   so every attempt ends.
+- **Critical hits stop time.** `src/render/impact.ts` draws inked panels while the hit waits, and the
+  crack plays alone until they clear. Full-screen flashing can trigger seizures, so the light and dark
+  panels are ordered to stay within three flashes a second. A test enforces it. "Critical hit
+  flashes" and "Less motion, no flashes" in Settings both turn the panels off.
 - **Only nearby terrain exists.** Chunks, objects and particles are recycled, and repeated props are
   instanced. In auto mode the quality tier follows measured frame time.
 - **Saves are defensive.** Each is versioned and validated field by field, with a rolling backup used

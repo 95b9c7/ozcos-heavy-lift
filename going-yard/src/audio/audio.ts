@@ -11,6 +11,11 @@ export class GameAudio {
   private ctx: AudioContext | null = null;
   private music!: GainNode;
   private sfx!: GainNode;
+  /** Faders for hush(), kept apart from the player's volume settings. */
+  private musicDuck!: GainNode;
+  private sfxDuck!: GainNode;
+  /** Bypasses the mix compressor. Only the critical crack uses it. */
+  private punch!: GainNode;
   private noise!: AudioBuffer;
   private wind!: { gain: GainNode; filter: BiquadFilterNode };
   private bed!: { gain: GainNode; filter: BiquadFilterNode };
@@ -46,8 +51,18 @@ export class GameAudio {
     master.connect(c.destination);
     this.music = c.createGain();
     this.sfx = c.createGain();
-    this.music.connect(master);
-    this.sfx.connect(master);
+    this.musicDuck = c.createGain();
+    this.sfxDuck = c.createGain();
+    this.music.connect(this.musicDuck).connect(master);
+    this.sfx.connect(this.sfxDuck).connect(master);
+    this.punch = c.createGain();
+    // Rounds off the very top of the crack instead of clipping it.
+    const shape = c.createWaveShaper();
+    shape.curve = Float32Array.from(
+      { length: 1025 },
+      (_, i) => Math.tanh((i / 512 - 1) * 2.2) * 0.92,
+    );
+    this.punch.connect(shape).connect(c.destination);
     this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -65,6 +80,7 @@ export class GameAudio {
     if (!this.ctx) return;
     this.music.gain.setTargetAtTime(music * 0.34, this.ctx.currentTime, 0.05);
     this.sfx.gain.setTargetAtTime(sfx * 0.8, this.ctx.currentTime, 0.02);
+    this.punch.gain.setTargetAtTime(sfx * 0.42, this.ctx.currentTime, 0.02);
   }
   pause(hidden: boolean): void {
     if (!this.ctx) return;
@@ -176,7 +192,73 @@ export class GameAudio {
     this.tone(1500 * (0.7 + p * 0.3), 0.07, { type: "square", to: 380, vol: 0.38 * p });
     this.tone(320, 0.18, { type: "triangle", to: 110, vol: 0.7 * p });
     if (metal) this.tone(2350, 0.5, { vol: 0.13 * p, to: 2280 });
-    if (p < 0.9 || !this.ctx) return;
+  }
+
+  /**
+   * The critical hit: one enormous dry crack, close to the microphone, then its echo coming back off
+   * the empty stands. It has its own output, so the mix limiter cannot soften the attack.
+   */
+  criticalCrack(metal: boolean): void {
+    const c = this.ctx;
+    if (!c) return;
+    const t = c.currentTime;
+    const out = c.createGain();
+    out.connect(this.punch);
+    // The bite: a click, then wood fibres tearing a few milliseconds apart.
+    this.hiss(0.02, { type: "highpass", freq: 3200, vol: 1.5, at: t, out, attack: 0.0005 });
+    for (const [dt, vol] of [
+      [0, 1.5],
+      [0.011, 0.9],
+      [0.026, 0.7],
+      [0.047, 0.4],
+    ]) {
+      this.hiss(0.055, { freq: 2300, q: 0.9, vol, at: t + dt, out, attack: 0.0005 });
+      this.hiss(0.03, { freq: 4600, q: 1.4, vol: vol * 0.6, at: t + dt, out, attack: 0.0005 });
+    }
+    // The body of the bat: short wooden modes, or a bright ping for metal.
+    for (const [f, d, vol] of metal
+      ? [
+          [1180, 0.3, 0.5],
+          [2360, 0.75, 0.3],
+          [3910, 0.5, 0.14],
+        ]
+      : [
+          [620, 0.13, 0.7],
+          [1130, 0.09, 0.6],
+          [1790, 0.06, 0.4],
+        ])
+      this.tone(f, d, { type: "triangle", to: f * 0.93, vol, at: t, out, attack: 0.0008 });
+    this.tone(260, 0.2, { to: 55, vol: 1.1, at: t, out, attack: 0.001 });
+    // Slapback off the grandstand, darker each time.
+    for (const [dt, vol, freq] of [
+      [0.15, 0.4, 1900],
+      [0.31, 0.2, 1300],
+      [0.49, 0.1, 900],
+    ]) {
+      this.hiss(0.09, { freq, q: 0.8, vol, at: t + dt, out });
+      this.tone(330, 0.09, { type: "triangle", to: 120, vol: vol * 0.6, at: t + dt, out });
+    }
+    // A thin ring in the ears holds the frozen moment.
+    this.tone(5200, 0.7, { vol: 0.03, at: t + 0.02, out, attack: 0.05 });
+  }
+
+  /** Pulls music, crowd and wind away so the crack hangs in silence. */
+  hush(on: boolean): void {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (const g of [this.musicDuck.gain, this.sfxDuck.gain]) {
+      g.cancelScheduledValues(t);
+      g.setTargetAtTime(on ? 0.04 : 1, t, on ? 0.006 : g === this.musicDuck.gain ? 0.35 : 0.004);
+    }
+  }
+
+  /** What follows a big hit: the boom, and a fanfare for the best timing. */
+  payoff(q: Quality, crit: boolean): void {
+    if (!this.ctx || (!crit && !["great", "perfect", "legendary"].includes(q))) return;
+    if (crit) {
+      this.tone(95, 0.8, { to: 28, vol: 1.1 });
+      this.hiss(0.9, { type: "lowpass", freq: 3200, to: 80, vol: 0.8 });
+    }
     this.tone(120, 0.55, { to: 32, vol: 0.9 });
     this.hiss(0.6, { type: "lowpass", freq: 1200, to: 90, vol: 0.5 });
     if (q !== "perfect" && q !== "legendary") return;

@@ -43,7 +43,7 @@ export function mixPose(a: Pose, b: Pose, t: number): Pose {
 }
 
 const rad = Math.PI / 180;
-const INK = makeInk(0.018);
+export const INK = makeInk(0.018);
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** Body proportions shared by the model, the arm solver and the clearance test. */
@@ -298,6 +298,7 @@ export class Character {
       const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.062, 12, 10), toon(0xffffff));
       sclera.position.set(s * 0.09, 0.012, 0.222);
       sclera.scale.set(0.85, 1.1, 0.5);
+      sclera.name = "eye";
       const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8), eyeM);
       pupil.position.set(s * 0.084, 0.012, 0.25);
       pupil.scale.set(0.9, 1.25, 0.5);

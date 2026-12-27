@@ -11,7 +11,15 @@ import { Engine } from "./render/engine";
 import { WINDUP } from "./render/character";
 import { biomeIndexAt, mphAt } from "./sim/distance";
 import { Flight, type FlightEvent } from "./sim/flight";
-import { type Pitch, QUALITY, type Quality, choosePitch, classify, launchFor } from "./sim/hitting";
+import {
+  type Launch,
+  type Pitch,
+  QUALITY,
+  type Quality,
+  choosePitch,
+  classify,
+  launchFor,
+} from "./sim/hitting";
 import { groundY } from "./sim/terrain";
 import type { AttemptResult, Progress } from "./state/progress";
 import { UI } from "./ui/ui";
@@ -36,6 +44,8 @@ export class Game {
   private acc = 0;
   private timeScale = 1;
   private slowMo: { t: number; hold: number; scale: number; out: number } | null = null;
+  /** A critical hit waiting for its ink panels to finish. */
+  private held: { hit: { launch: Launch; flight: Flight } | null; t: number } | null = null;
   private swung = false;
   private contactAt = 0;
   private quality: Quality = "miss";
@@ -51,7 +61,7 @@ export class Game {
   private paused = false;
   private cueShown = false;
   /** Set by the debug panel only. */
-  debug: { force?: Quality; launchScale?: number; freeze?: boolean } = {};
+  debug: { force?: Quality; crit?: boolean; launchScale?: number; freeze?: boolean } = {};
 
   constructor(
     readonly engine: Engine,
@@ -109,6 +119,8 @@ export class Game {
   }
 
   private reset(): void {
+    this.held = null;
+    this.cutaway(false);
     this.flight = null;
     this.result = null;
     this.slowMo = null;
@@ -156,6 +168,11 @@ export class Game {
 
   tap(stamp: number): void {
     if (this.paused) return;
+    if (this.held) {
+      // A deliberate tap skips the panels. A bounce from the swing itself does not.
+      if (this.held.t > 0.2) this.release();
+      return;
+    }
     if (this.phase === "pitch") {
       // Judge the tap when the finger landed, not when the next frame happens to start.
       const late = this.last ? clamp((stamp - this.last) / 1000, -0.05, 0.05) : 0;
@@ -194,10 +211,58 @@ export class Game {
   private connect(): void {
     const p = this.progress;
     const launch = launchFor(this.quality, this.error, p.stats, this.rng);
+    if (this.debug.crit) launch.crit = true;
     if (this.debug.launchScale) launch.speed *= this.debug.launchScale;
     const f = new Flight(launch, p.stats, this.rng.int(1, 2 ** 31), p.data.loadout);
     f.x = CONTACT.x;
     f.y = CONTACT.y;
+    const { impactFrames, reducedMotion } = p.data.settings;
+    const metal = ITEM[p.data.equipped.bat].look.kind !== "wood";
+    if (launch.crit) {
+      this.audio.criticalCrack(metal);
+      this.buzz([45, 35, 20]);
+    } else this.audio.crack(this.quality, metal);
+    if (launch.crit && impactFrames && !reducedMotion) {
+      // Time stops on the crack. The hit itself lands when the last panel clears.
+      this.held = { hit: { launch, flight: f }, t: 0 };
+      const big = this.quality === "perfect" || this.quality === "legendary";
+      this.engine.impact.start(big ? "full" : "quick");
+      this.cutaway(true);
+    } else this.fire(launch, f);
+  }
+
+  private cutaway(on: boolean): void {
+    if (!on) this.engine.impact.stop();
+    document.getElementById("app")?.classList.toggle("cut", on);
+    this.audio.hush(on);
+  }
+
+  private release(): void {
+    const h = this.held;
+    if (!h) return;
+    this.held = null;
+    this.cutaway(false);
+    if (h.hit) this.fire(h.hit.launch, h.hit.flight);
+    else {
+      this.engine.batter.swing = -1;
+      this.audio.payoff("great", true);
+    }
+  }
+
+  /** Plays the critical-hit panels from the settings screen. */
+  previewCritical(): void {
+    if (this.phase !== "home" || this.held) return;
+    this.engine.batter.swing = TIMING.swingLead;
+    this.audio.criticalCrack(ITEM[this.progress.data.equipped.bat].look.kind !== "wood");
+    this.buzz([45, 35, 20]);
+    this.held = { hit: null, t: 0 };
+    this.engine.impact.start("full");
+    this.cutaway(true);
+  }
+
+  /** The ball leaves the bat. */
+  private fire(launch: Launch, f: Flight): void {
+    const p = this.progress;
     this.flight = f;
     this.previous = { x: f.x, y: f.y, z: f.z };
     this.topMph = 0;
@@ -206,8 +271,7 @@ export class Game {
     this.phase = "flight";
     const q = QUALITY[this.quality];
     const { fx, rig, stadium } = this.engine;
-    const metal = ITEM[p.data.equipped.bat].look.kind !== "wood";
-    this.audio.crack(this.quality, metal);
+    this.audio.payoff(this.quality, launch.crit);
     const tint = Number("0x" + q.color.slice(1));
     const great = this.quality === "great";
     const big = this.quality === "perfect" || this.quality === "legendary";
@@ -298,6 +362,10 @@ export class Game {
     const ms = this.last ? now - this.last : 16;
     this.last = now;
     const real = this.paused ? 0 : Math.min(0.05, ms / 1000);
+    if (this.held) {
+      this.held.t += real;
+      if (!this.engine.impact.update(real)) this.release();
+    }
     this.time += real;
     let scale = 1;
     if (this.slowMo) {
@@ -370,7 +438,7 @@ export class Game {
       batter.load = 0;
     } else if (this.phase === "pitch" || this.phase === "contact") {
       const before = this.clock;
-      this.clock += real;
+      if (!this.held) this.clock += real;
       pitcher.update(this.clock, this.time);
       batter.load = clamp((this.clock - 0.35) / 0.6, 0, 1);
       if (before < WINDUP && this.clock >= WINDUP) this.audio.pitch();
@@ -400,7 +468,7 @@ export class Game {
         this.pitch.flight,
         this.project(CONTACT.x, CONTACT.y, CONTACT.z),
       );
-      if (this.phase === "contact" && this.clock >= this.contactAt) this.connect();
+      if (this.phase === "contact" && this.clock >= this.contactAt && !this.held) this.connect();
       else if (this.phase === "pitch" && this.clock > WINDUP + this.pitch.flight + 0.3)
         this.whiff();
     } else if (this.flight) {
@@ -409,7 +477,7 @@ export class Game {
     }
     batter.update(
       this.time,
-      this.phase === "flight" ? Math.max(dt, real * 0.25) : real,
+      this.held ? 0 : this.phase === "flight" ? Math.max(dt, real * 0.25) : real,
       TIMING.swingLead,
     );
     engine.stadium.update(this.time, real);

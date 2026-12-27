@@ -14,7 +14,7 @@ export function mountDebug(game: Game): void {
   el.className = "debug";
   el.innerHTML = `<button data-d="toggle">DBG</button><div hidden><pre></pre>
     <p><button data-d="coins">+1M coins</button><button data-d="coins2">x1000 coins</button><button data-d="ups">+10 all upgrades</button><button data-d="ups0">Zero upgrades</button></p>
-    <p><button data-d="gear">Unlock gear</button><button data-d="reset">Reset save</button><button data-d="freeze">Freeze ball</button><button data-d="sim">Simulate 60</button></p>
+    <p><button data-d="gear">Unlock gear</button><button data-d="reset">Reset save</button><button data-d="freeze">Freeze ball</button><button data-d="crit">Always crit</button><button data-d="sim">Simulate 60</button></p>
     <p><select data-s="force"><option value="">Real timing</option>${["poor", "early", "late", "good", "great", "perfect", "legendary"].map((q) => `<option>${q}</option>`).join("")}</select>
     <label>Launch x<input data-s="scale" type="number" min="0.1" step="0.5" value="1"></label></p>
     <p><select data-s="tp"><option value="">Teleport to</option>${BIOMES.map((b) => `<option value="${b.ft}">${b.name}</option>`).join("")}</select>
@@ -44,6 +44,7 @@ export function mountDebug(game: Game): void {
     }
     if (d === "reset") p.data = p.saves.reset();
     if (d === "freeze") game.debug.freeze = !game.debug.freeze;
+    if (d === "crit") game.debug.crit = !game.debug.crit;
     if (d === "sim") {
       const { log } = simulateCareer({
         attempts: 60,
@@ -55,7 +56,7 @@ export function mountDebug(game: Game): void {
         .map((n) => `#${n} best ${feet(log[n - 1].best)} +${abbreviate(log[n - 1].earned)}`)
         .join("\n");
     }
-    if (d && d !== "toggle" && d !== "sim" && d !== "freeze") done();
+    if (d && d !== "toggle" && d !== "sim" && d !== "freeze" && d !== "crit") done();
   });
   el.addEventListener("change", (e) => {
     const t = e.target as HTMLSelectElement;
