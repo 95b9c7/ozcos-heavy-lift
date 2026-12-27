@@ -12,8 +12,10 @@ export interface Pose {
   lean: number;
   headYaw: number;
   headPitch: number;
+  /** Hands, measured from the chest as [right, up, forward], so they turn with the body. */
   rh: V3;
   lh: V3;
+  /** Feet, in world space. */
   rf: V3;
   lf: V3;
   /** Bat direction: heading and elevation. */
@@ -44,6 +46,18 @@ const rad = Math.PI / 180;
 const INK = makeInk(0.018);
 const UP = new THREE.Vector3(0, 1, 0);
 
+/** Body proportions shared by the model, the arm solver and the clearance test. */
+export const BODY = {
+  chest: 0.235,
+  waist: 0.2,
+  depth: 0.8,
+  shoulder: 0.262,
+  shoulderUp: 0.185,
+  upperArm: 0.32,
+  foreArm: 0.31,
+  sleeve: 0.078,
+} as const;
+
 const facing = (yaw: number, out = new THREE.Vector3()) =>
   out.set(Math.cos(yaw * rad), 0, Math.sin(yaw * rad));
 
@@ -65,8 +79,8 @@ class Limb {
   readonly mesh: THREE.Mesh;
   private readonly joint: THREE.Mesh;
   constructor(parent: THREE.Object3D, r0: number, r1: number, mat: THREE.Material) {
-    this.mesh = inked(new THREE.CylinderGeometry(r1, r0, 1, 12), mat, parent);
-    this.joint = inked(new THREE.SphereGeometry(r1, 12, 9), mat, parent);
+    this.mesh = inked(new THREE.CylinderGeometry(r1, r0, 1, 18), mat, parent);
+    this.joint = inked(new THREE.SphereGeometry(r1, 18, 12), mat, parent);
   }
   set(a: THREE.Vector3, b: THREE.Vector3): void {
     const d = tmp.copy(b).sub(a);
@@ -208,12 +222,20 @@ export type Outfit = Record<Slot, string>;
 export class Character {
   readonly group = new THREE.Group();
   private readonly skin: THREE.Material;
-  private readonly torso: THREE.Mesh;
+  readonly torso: THREE.Mesh;
   private readonly pelvis: THREE.Mesh;
   private readonly head = new THREE.Group();
   private readonly helmet: THREE.MeshToonMaterial;
   private readonly extra = new THREE.Group();
-  private readonly arms: Record<"r" | "l", { up: Limb; fore: Limb; hand: THREE.Mesh }>;
+  private readonly arms: Record<
+    "r" | "l",
+    { cap: THREE.Mesh; up: Limb; cuff: THREE.Mesh; fore: Limb; hand: THREE.Mesh }
+  >;
+  /** Solved arm joints of the latest pose, for the clearance test. */
+  readonly solved = {
+    r: { shoulder: new THREE.Vector3(), elbow: new THREE.Vector3(), hand: new THREE.Vector3() },
+    l: { shoulder: new THREE.Vector3(), elbow: new THREE.Vector3(), hand: new THREE.Vector3() },
+  };
   private readonly legs: Record<"r" | "l", { up: Limb; shin: Limb; shoe: THREE.Group }>;
   private readonly batPivot = new THREE.Group();
   private cape: THREE.Mesh | null = null;
@@ -229,23 +251,23 @@ export class Character {
     const g = this.group;
     this.skin = toon(skin);
     const white = toon(0xffffff);
-    this.torso = inked(new THREE.CylinderGeometry(0.27, 0.215, 0.56, 22, 1), white, g);
-    this.torso.scale.z = 0.78;
-    const shoulders = inked(new THREE.SphereGeometry(0.27, 20, 12), white, this.torso);
+    this.torso = inked(new THREE.CylinderGeometry(BODY.chest, BODY.waist, 0.56, 28, 1), white, g);
+    this.torso.scale.z = BODY.depth;
+    const shoulders = inked(new THREE.SphereGeometry(BODY.chest, 28, 14), white, this.torso);
     shoulders.position.y = 0.27;
     shoulders.scale.y = 0.42;
-    this.pelvis = inked(new THREE.SphereGeometry(0.225, 18, 12), white, g);
+    this.pelvis = inked(new THREE.SphereGeometry(0.212, 24, 16), white, g);
     this.pelvis.scale.set(1, 0.72, 0.84);
-    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.222, 0.222, 0.07, 20), toon(0x22252e));
+    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.07, 28), toon(0x22252e));
     belt.position.y = -0.27;
     this.torso.add(belt);
 
     this.helmet = toon(0xd8322f);
     const h = this.head;
     g.add(h);
-    inked(new THREE.SphereGeometry(0.265, 24, 18), this.skin, h);
+    inked(new THREE.SphereGeometry(0.265, 36, 26), this.skin, h);
     const shell = inked(
-      new THREE.SphereGeometry(0.295, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.52),
+      new THREE.SphereGeometry(0.295, 36, 18, 0, Math.PI * 2, 0, Math.PI * 0.52),
       this.helmet,
       h,
     );
@@ -265,8 +287,11 @@ export class Character {
       flap.scale.set(0.45, 1, 0.9);
     }
     const hairM = toon(hair);
-    const nape = new THREE.Mesh(new THREE.SphereGeometry(0.262, 16, 12), hairM);
-    nape.position.set(0, -0.03, -0.035);
+    // A cap of hair round the back of the head, just proud of the skin and inside the helmet.
+    const nape = new THREE.Mesh(
+      new THREE.SphereGeometry(0.277, 28, 12, Math.PI * 1.02, Math.PI * 0.96, 1.2, 1.15),
+      hairM,
+    );
     h.add(nape);
     const eyeM = toon(0x1b2036);
     for (const s of [-1, 1]) {
@@ -291,11 +316,14 @@ export class Character {
     h.add(nose, mouth, this.extra);
 
     const arm = () => ({
-      up: new Limb(g, 0.092, 0.08, white),
-      fore: new Limb(g, 0.068, 0.058, this.skin),
+      cap: inked(new THREE.SphereGeometry(0.1, 20, 14), white, g),
+      up: new Limb(g, 0.092, BODY.sleeve, white),
+      cuff: new THREE.Mesh(new THREE.CylinderGeometry(0.087, 0.088, 0.034, 20), white),
+      fore: new Limb(g, 0.064, 0.056, this.skin),
       hand: inked(new THREE.SphereGeometry(0.088, 14, 10), white, g),
     });
     this.arms = { r: arm(), l: arm() };
+    g.add(this.arms.r.cuff, this.arms.l.cuff);
     const leg = () => {
       const shoe = new THREE.Group();
       g.add(shoe);
@@ -304,7 +332,7 @@ export class Character {
       upper.position.set(0, 0.075, 0.055);
       const sole = inked(new THREE.BoxGeometry(0.19, 0.045, 0.36), white, shoe);
       sole.position.set(0, 0.0225, 0.055);
-      return { up: new Limb(g, 0.135, 0.105, white), shin: new Limb(g, 0.1, 0.068, white), shoe };
+      return { up: new Limb(g, 0.128, 0.112, white), shin: new Limb(g, 0.082, 0.064, white), shoe };
     };
     this.legs = { r: leg(), l: leg() };
     g.add(this.batPivot);
@@ -329,7 +357,9 @@ export class Character {
     const shoe = toon(look("cleats").main, look("cleats").glow ?? 0);
     const sole = toon(look("cleats").accent);
     for (const s of ["r", "l"] as const) {
+      this.arms[s].cap.material = plain;
       this.arms[s].up.material = plain;
+      this.arms[s].cuff.material = sock;
       this.arms[s].hand.material = glove;
       this.legs[s].up.material = plain;
       this.legs[s].shin.material = sock;
@@ -426,21 +456,28 @@ export class Character {
     const look = facing(p.headYaw);
     this.head.rotation.set(p.headPitch * rad, Math.atan2(look.x, look.z), 0, "YXZ");
 
-    const right = new THREE.Vector3(-f.z, 0, f.x);
     for (const s of ["r", "l"] as const) {
       const sign = s === "r" ? 1 : -1;
-      const sh = chest
-        .clone()
-        .addScaledVector(up, 0.22)
-        .addScaledVector(right, sign * 0.265);
-      const hand = new THREE.Vector3(...(s === "r" ? p.rh : p.lh));
-      const hint = new THREE.Vector3(0, -1, 0)
-        .addScaledVector(right, sign * 0.55)
-        .addScaledVector(f, -0.25);
-      const el = joint(sh, hand, 0.29, 0.29, hint);
-      this.arms[s].up.set(sh, el);
-      this.arms[s].fore.set(el, hand);
-      this.arms[s].hand.position.copy(hand);
+      const at = s === "r" ? p.rh : p.lh;
+      const arm = this.arms[s];
+      const { shoulder, elbow, hand } = this.solved[s];
+      // The torso's own axes are [left, up, forward].
+      const local = (x: number, y: number, z: number, out: THREE.Vector3) =>
+        out.set(-x, y, z).applyQuaternion(this.torso.quaternion);
+      // 0 when the hand is on its own side, 1 when the arm reaches across the chest.
+      const across = clamp((0.25 - at[0] * sign) / 0.45, 0, 1);
+      // A reaching shoulder rolls forward, and its elbow lifts away from the ribs.
+      local(sign * (BODY.shoulder - 0.012 * across), BODY.shoulderUp, 0.055 * across, shoulder);
+      shoulder.add(chest);
+      local(at[0], at[1], at[2], hand).add(chest);
+      const hint = local(sign * lerp(0.75, 0.3, across), -1, 0.95 * across, new THREE.Vector3());
+      elbow.copy(joint(shoulder, hand, BODY.upperArm, BODY.foreArm, hint));
+      arm.cap.position.copy(shoulder);
+      arm.up.set(shoulder, elbow);
+      arm.cuff.position.copy(elbow).lerp(shoulder, 0.1);
+      arm.cuff.quaternion.copy(arm.up.mesh.quaternion);
+      arm.fore.set(elbow, hand);
+      arm.hand.position.copy(hand);
 
       const hr = new THREE.Vector3(-hf.z, 0, hf.x);
       const root = hip
@@ -458,7 +495,7 @@ export class Character {
 
     const th = p.bat[0] * rad;
     const el = p.bat[1] * rad;
-    this.batPivot.position.set(...p.rh).lerp(new THREE.Vector3(...p.lh), 0.5);
+    this.batPivot.position.copy(this.solved.r.hand).lerp(this.solved.l.hand, 0.5);
     this.batPivot.quaternion.setFromUnitVectors(
       UP,
       new THREE.Vector3(Math.cos(th) * Math.cos(el), Math.sin(el), Math.sin(th) * Math.cos(el)),
@@ -487,8 +524,8 @@ const STANCE: Pose = {
   lean: 14,
   headYaw: 14,
   headPitch: 4,
-  rh: [-0.3, 1.27, 0.17],
-  lh: [-0.25, 1.18, 0.19],
+  rh: [0.24, 0.2, 0.36],
+  lh: [0.2, 0.11, 0.36],
   rf: [-0.36, 0, -0.02],
   lf: [0.32, 0, 0],
   bat: [205, 62],
@@ -500,8 +537,8 @@ const LOAD: Pose = {
   lean: 16,
   headYaw: 10,
   headPitch: 5,
-  rh: [-0.42, 1.31, 0.08],
-  lh: [-0.37, 1.22, 0.12],
+  rh: [0.29, 0.21, 0.34],
+  lh: [0.25, 0.12, 0.35],
   rf: [-0.36, 0, -0.02],
   lf: [0.3, 0.1, 0.04],
   bat: [212, 50],
@@ -513,8 +550,8 @@ const CONTACT: Pose = {
   lean: 10,
   headYaw: 30,
   headPitch: 16,
-  rh: [0.36, 0.98, 0.42],
-  lh: [0.42, 0.97, 0.34],
+  rh: [0.2, 0.007, 0.357],
+  lh: [0.1, 0, 0.371],
   rf: [-0.34, 0.03, -0.06],
   lf: [0.5, 0, 0.04],
   bat: [84, 0],
@@ -526,8 +563,8 @@ const FOLLOW: Pose = {
   lean: 2,
   headYaw: 0,
   headPitch: -14,
-  rh: [0.2, 1.36, -0.22],
-  lh: [0.14, 1.32, -0.28],
+  rh: [-0.2, 0.2, 0.36],
+  lh: [-0.27, 0.15, 0.36],
   rf: [-0.28, 0.05, -0.04],
   lf: [0.5, 0, 0.04],
   bat: [-150, 28],
@@ -561,7 +598,7 @@ export class Batter extends Character {
     if (this.cheer > 0) {
       this.cheer -= dt;
       const j = Math.abs(Math.sin(this.cheer * 9)) * 0.16 * Math.min(1, this.cheer * 2);
-      for (const v of [p.hip, p.rh, p.lh, p.rf, p.lf]) v[1] += j;
+      for (const v of [p.hip, p.rf, p.lf]) v[1] += j;
     }
     this.pose(p, time);
   }
@@ -577,8 +614,8 @@ const SET: Pose = {
   lean: 6,
   headYaw: 5,
   headPitch: 6,
-  rh: [0.2, 1.12, 0.2],
-  lh: [0.22, 1.12, 0.12],
+  rh: [0.04, 0.06, 0.37],
+  lh: [-0.05, 0.06, 0.37],
   rf: [-0.12, 0, 0.12],
   lf: [0.12, 0, -0.04],
   bat: [0, 0],
@@ -590,8 +627,8 @@ const KICK: Pose = {
   lean: 2,
   headYaw: 5,
   headPitch: 4,
-  rh: [-0.05, 1.2, 0.26],
-  lh: [0.14, 1.2, 0.24],
+  rh: [0.05, 0.15, 0.37],
+  lh: [-0.05, 0.15, 0.37],
   rf: [-0.12, 0, 0.1],
   lf: [0.2, 0.52, 0.16],
   bat: [0, 0],
@@ -603,8 +640,8 @@ const COCK: Pose = {
   lean: 0,
   headYaw: 0,
   headPitch: 4,
-  rh: [-0.42, 1.5, 0.12],
-  lh: [0.7, 1.16, -0.04],
+  rh: [0.68, 0.5, 0.1],
+  lh: [-0.72, 0.2, 0.2],
   rf: [-0.3, 0.02, 0.1],
   lf: [0.72, 0, -0.04],
   bat: [0, 0],
@@ -616,8 +653,8 @@ const RELEASE: Pose = {
   lean: 24,
   headYaw: 0,
   headPitch: 2,
-  rh: [0.84, 1.46, 0.26],
-  lh: [0.42, 1.02, -0.3],
+  rh: [0.47, 0.52, 0.08],
+  lh: [-0.3, -0.05, 0.32],
   rf: [-0.34, 0.1, 0.06],
   lf: [0.78, 0, -0.04],
   bat: [0, 0],
@@ -629,8 +666,8 @@ const FINISH: Pose = {
   lean: 46,
   headYaw: 0,
   headPitch: -8,
-  rh: [0.72, 0.62, -0.26],
-  lh: [0.24, 0.98, -0.36],
+  rh: [0, -0.15, 0.37],
+  lh: [-0.42, -0.1, 0.2],
   rf: [-0.06, 0.24, 0.24],
   lf: [0.78, 0, -0.04],
   bat: [0, 0],

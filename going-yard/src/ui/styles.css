@@ -325,11 +325,16 @@ em {
 }
 .logo span {
   display: block;
+  position: relative;
+}
+/* Keeps the tail of the g in front of the word below. */
+.logo span:first-child {
+  z-index: 1;
 }
 .logo span:last-child {
   color: var(--gold);
   font-size: 1.3em;
-  margin-top: -0.02em;
+  margin-top: 0.09em;
 }
 @keyframes drop {
   from {
