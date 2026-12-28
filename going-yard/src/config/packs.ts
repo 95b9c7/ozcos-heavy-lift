@@ -1,6 +1,7 @@
 import type { SaveData } from "../state/save";
 import { ACHIEVEMENTS } from "./achievements";
 import { BIOMES } from "./biomes";
+import { FEATS } from "./hall";
 import { RANKS, rankAt } from "./ranks";
 import { CARDS, type CardDef, PAGES } from "./cards";
 import { RARITIES, type Rarity, STAT_NAMES, type StatKey, rankOf } from "./equipment";
@@ -307,6 +308,16 @@ export const REWARDS: RewardDef[] = [
     packs: r.packs,
     tokens: r.tokens,
     when: (s) => rankAt(s.xp) > i,
+  })),
+  ...FEATS.map((f): RewardDef => ({
+    id: f.id,
+    label: f.name,
+    tier: f.tier,
+    tokens: f.tokens,
+    when: (s) => {
+      const [n, goal] = f.at(s);
+      return n >= goal;
+    },
   })),
   ...PAGES.map((p): RewardDef => ({
     id: "page-" + p.id,

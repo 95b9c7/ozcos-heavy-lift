@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { type Biome, ROUTE, setRoute } from "../config/biomes";
 import { GEAR } from "../config/cards";
 import { type Look, STARTERS } from "../config/equipment";
 import type { Settings } from "../state/save";
@@ -99,6 +100,12 @@ export class Engine {
   private build(id: StadiumId): Stadium {
     const sharp = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     return new Stadium(this.prop, sharp, STADIUM[id]);
+  }
+  /** Sends the ball another way. Only between hits. */
+  route(places: Biome[]): void {
+    if (places.every((b, i) => b === ROUTE[i])) return;
+    setRoute(places);
+    this.world.travel(homeSkin(this.stadium.def.id));
   }
   /** Moves home plate to another ballpark. Does nothing if it is already there. */
   visit(id: StadiumId): void {

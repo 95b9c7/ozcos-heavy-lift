@@ -96,6 +96,8 @@ export interface ItemDef {
   rings?: number;
   /** Awarded only by reaching this career rank, counted from 1. */
   rank?: number;
+  /** Awarded only by finishing this feat, from config/hall.ts. */
+  feat?: string;
   look: Look;
 }
 
@@ -111,6 +113,15 @@ const item = (
   rings?: number,
   rank?: number,
 ): ItemDef => ({ slot, id, name, rarity, unlockFt, mods, look, blurb, rings, rank });
+/** Looks from other worlds. */
+const souvenir = (
+  feat: string,
+  slot: Slot,
+  id: string,
+  name: string,
+  look: Look,
+  blurb: string,
+): ItemDef => ({ slot, id, name, rarity: "mythic", unlockFt: 0, mods: {}, look, blurb, feat });
 
 export const ITEMS: ItemDef[] = [
   item(
@@ -606,6 +617,54 @@ export const ITEMS: ItemDef[] = [
     {},
     { main: 0, accent: 0, kind: "none" },
     "All business.",
+  ),
+  souvenir(
+    "tour-parallel",
+    "trail",
+    "trail-parallel",
+    "Two Left Turns",
+    { main: 0xff4fb8, accent: 0x35e8ff, kind: "ribbon", colors: [0xff4fb8, 0x35e8ff, 0xffc93d] },
+    "Brought home from a street that isn't yours.",
+  ),
+  souvenir(
+    "tour-multiverse",
+    "impact",
+    "impact-multiverse",
+    "Ten at Once",
+    { main: 0xc48aff, accent: 0x8ae4ff, kind: "shards", colors: [0xc48aff, 0x8ae4ff, 0xffb0ec] },
+    "Every one of you hit it.",
+  ),
+  souvenir(
+    "tour-beyond",
+    "flair",
+    "flair-beyond",
+    "Borrowed Wings",
+    { main: 0xfff4d8, accent: 0xffa030, glow: 0x5a3000, kind: "wings" },
+    "The Kingdom would like them back at some point.",
+  ),
+  souvenir(
+    "yard-75",
+    "trail",
+    "trail-infinite",
+    "Never Settles",
+    { main: 0x6af0c8, accent: 0xf0c43a, kind: "galaxy", colors: [0x6af0c8, 0xf0c43a, 0xff6ab0] },
+    "It hasn't been the same colour twice.",
+  ),
+  souvenir(
+    "yard-300",
+    "impact",
+    "impact-infinite",
+    "Seen It All",
+    { main: 0xf0c43a, accent: 0x6af0c8, kind: "nova", colors: [0xf0c43a, 0x6af0c8, 0xffffff] },
+    "Three hundred places later, it still makes that sound.",
+  ),
+  souvenir(
+    "yard-1000",
+    "flair",
+    "flair-infinite",
+    "Infinite Wings",
+    { main: 0x6af0c8, accent: 0xf0c43a, glow: 0x0a5a48, kind: "wings" },
+    "A thousand places deep. There's always another one.",
   ),
 ];
 export const ITEM = Object.fromEntries(ITEMS.map((i) => [i.id, i])) as Record<string, ItemDef>;

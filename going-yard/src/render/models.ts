@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { Builder } from "./builder";
+import { PLACE_DROP, PLACE_LANDMARKS, PLACE_OBJECTS, PLACE_PROPS } from "./placeModels";
 
 /**
  * Every prop in the game, modelled in code. Conventions: the ball flies along +x, props stand on
@@ -125,6 +126,7 @@ function carBody(b: Builder, paint: number): Builder {
 }
 
 export const PROPS: Record<string, Make> = {
+  ...PLACE_PROPS,
   // greenery
   treeRound: () => treeRound(0x5fb648, 0x4a9d3f),
   bush: () =>
@@ -480,6 +482,7 @@ export const PROPS: Record<string, Make> = {
 
 /** One-off sights, one per environment. Placed beside or over the flight path. */
 export const LANDMARKS: Record<string, { make: Make; z: number; every: number }> = {
+  ...PLACE_LANDMARKS,
   stadium: {
     z: 62,
     every: 0,
@@ -736,6 +739,7 @@ export const LANDMARKS: Record<string, { make: Make; z: number; every: number }>
 
 /** Interactive objects. Origin is the collider centre, forward is +x. */
 export const OBJECT_MODELS: Record<string, Make> = {
+  ...PLACE_OBJECTS,
   trampoline: () => {
     const b = B()
       .cyl(3.6, 3.6, 0.3, 0, 0.35, 0, 0x2b62c9, 18)
@@ -1092,6 +1096,7 @@ function patch(a: number, c: number): Builder {
 }
 /** The collider centre is not always the model origin. */
 export const MODEL_DROP: Record<string, number> = {
+  ...PLACE_DROP,
   tree: -3.6,
   boulder: 0,
   car: -0.95,

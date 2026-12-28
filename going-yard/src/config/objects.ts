@@ -38,7 +38,26 @@ export const OBJECTS = {
   cloudTramp: o("launch", 6, 2, 6, "Cloud nine"),
   satellite: o("launch", 4.5, 2.5, 6, "Signal lost", { debris: 0xb8c4d8 }),
   ufo: o("launch", 5, 2.2, 5.5, "Close encounter", { speed: 9 }),
+  // launchers from other worlds
+  bumper: o("launch", 2.8, 1.6, 3, "Bumper"),
+  vent: o("launch", 2.6, 0.8, 3, "Letting off steam"),
+  mushroom: o("launch", 3.2, 1.9, 3.4, "Mushroom"),
+  geyser: o("launch", 2.8, 1.1, 3.2, "Geyser"),
+  vineNet: o("launch", 1.6, 3.4, 4.4, "Slingshot"),
+  cog: o("launch", 3.2, 3, 2.6, "In gear"),
+  piston: o("launch", 2.6, 1.8, 3, "Full stroke"),
+  flipPad: o("launch", 3.6, 0.6, 4.2, "Flip"),
+  prism: o("launch", 1.8, 3, 2.8, "Refracted"),
+  whale: o("launch", 6, 2.4, 4.4, "Thar she blows"),
+  lily: o("launch", 3.4, 0.6, 4, "Lily pad"),
+  waterspout: o("launch", 3, 9, 4, "Waterspout"),
+  fan: o("launch", 3.4, 1, 4, "Big fan"),
+  bell: o("launch", 2.6, 2.8, 3, "Ding"),
+  sail: o("launch", 2, 4.6, 5, "Solar wind"),
+  lens: o("launch", 1.6, 5.4, 5.4, "Gravity lens"),
+  starRay: o("launch", 6, 2, 6, "Star ray", { speed: 6 }),
   // zones
+  bubble: o("zone", 3.6, 3.6, 3.8, "Bubble"),
   windTunnel: o("zone", 7, 9, 6, "Tailwind"),
   lowGrav: o("zone", 7, 7, 7, "Low gravity"),
   portal: o("zone", 1.6, 9, 8, "Through the portal"),
@@ -61,16 +80,21 @@ export const OBJECTS = {
   canister: o("smash", 1, 1.4, 1.5, "Core breach", { keep: 0.97, debris: 0x8dffce }),
   asteroid: o("smash", 2.6, 2.4, 2.6, "Rock breaker", { keep: 0.94, debris: 0x9b8f88 }),
   crystal: o("smash", 1.6, 2.4, 1.8, "Shattered", { keep: 0.96, debris: 0xd07bff }),
+  icicle: o("smash", 1.2, 2.6, 1.8, "Ice cold", { keep: 0.96, debris: 0xbfe8ff }),
+  wreck: o("smash", 2.4, 1.1, 1.6, "Scrapped", { keep: 0.95, debris: 0x9a6a3c }),
+  scrapHeap: o("smash", 2.2, 1.9, 2.2, "Space junk", { keep: 0.95, debris: 0x9aa4b8 }),
   fence: o("smash", 0.5, 1.6, 40, "Over the wall", { keep: 0.72, debris: 0x2f7a4d }),
   // obstacles
   tree: o("block", 1.3, 3.6, 1.8, "Timber", { keep: 0.7, debris: 0x57a84a }),
   boulder: o("block", 1.9, 1.5, 2, "Rocky", { keep: 0.62, debris: 0x8d8f98 }),
   shed: o("block", 2.6, 2.4, 2.8, "Knock knock", { keep: 0.66, debris: 0xd9694e }),
+  iceBlock: o("block", 1.8, 1.9, 2, "Ice block", { keep: 0.68, debris: 0xbfe8ff }),
   // surface patches
   mud: o("patch", 5, 0.2, 5, "Mud"),
   sandTrap: o("patch", 5, 0.2, 5, "Sand trap"),
   puddle: o("patch", 4.6, 0.2, 4.6, "Puddle"),
   ice: o("patch", 7, 0.2, 5, "Ice slide"),
+  lavaPool: o("patch", 5, 0.2, 5, "Too hot"),
 } satisfies Record<string, ObjectDef>;
 export type ObjectId = keyof typeof OBJECTS;
 export const objectDef = (id: ObjectId): ObjectDef => OBJECTS[id];
@@ -87,7 +111,8 @@ export type SurfaceId =
   | "cloud"
   | "regolith"
   | "moss"
-  | "starlight";
+  | "starlight"
+  | "lava";
 
 /** e: restitution, loss: forward speed lost per bounce, roll: rolling deceleration. */
 export const SURFACES: Record<SurfaceId, { e: number; loss: number; roll: number; dust: number }> =
@@ -103,5 +128,7 @@ export const SURFACES: Record<SurfaceId, { e: number; loss: number; roll: number
     cloud: { e: 0.62, loss: 0.16, roll: 6, dust: 0xffffff },
     regolith: { e: 0.52, loss: 0.15, roll: 5.5, dust: 0xcfcfd4 },
     moss: { e: 0.56, loss: 0.16, roll: 5.5, dust: 0x7dffc0 },
+    // Slow and painful, but it does throw things back out.
+    lava: { e: 0.66, loss: 0.32, roll: 12, dust: 0xff7a2a },
     starlight: { e: 0.62, loss: 0.12, roll: 4.5, dust: 0xffd6ff },
   };

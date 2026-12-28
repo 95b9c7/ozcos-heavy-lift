@@ -26,6 +26,15 @@ import { RANKS, XP } from "../config/ranks";
 import { STADIUM, type StadiumId, stadiumNeeds } from "../config/stadiums";
 import { CHALLENGES } from "../config/challenges";
 import { type SkillId, legal, skillPoints } from "../config/skills";
+import {
+  EMBLEMS,
+  type Emblem,
+  type FinishId,
+  type Plaque,
+  finishOpen,
+  worldOpen,
+} from "../config/hall";
+import { PLACES, WORLDS, type WorldId } from "../config/places";
 import type { GearItem } from "../sim/gear";
 import { type Ghost, readGhost } from "../sim/ghost";
 import { EVENT, type EventId } from "../config/events";
@@ -140,6 +149,13 @@ export interface ModesSave {
   dailies: number;
 }
 export interface SaveData {
+  /** The way out that Classic hits take. */
+  world: WorldId;
+  /** Places seen in other worlds. */
+  visited: string[];
+  /** Places crossed in the Infinite Yard, all hits together. Only ever goes up. */
+  yard: number;
+  plaque: Plaque;
   version: number;
   savedAt: number;
   coins: number;
@@ -221,6 +237,10 @@ export const newBuilds = (): Build[] =>
 
 export function newSave(): SaveData {
   return {
+    world: "earth",
+    visited: [],
+    yard: 0,
+    plaque: { finish: "bronze", emblem: "hall" },
     version: SAVE_VERSION,
     savedAt: 0,
     coins: 0,
@@ -522,6 +542,16 @@ export function validate(raw: unknown): SaveData | null {
   if (typeof src.park === "string" && Object.hasOwn(STADIUM, src.park)) {
     const park = src.park as StadiumId;
     if (!stadiumNeeds(park, s)) s.park = park;
+  }
+  if (Array.isArray(src.visited))
+    s.visited = PLACES.map((p) => p.id).filter((id) => (src.visited as unknown[]).includes(id));
+  s.yard = whole(src.yard);
+  if (WORLDS.some((w) => w.id === src.world) && worldOpen(src.world as WorldId, s.inductions))
+    s.world = src.world as WorldId;
+  if (isObj(src.plaque)) {
+    const { finish, emblem } = src.plaque;
+    if (finishOpen(finish as FinishId, s.inductions)) s.plaque.finish = finish as FinishId;
+    if (EMBLEMS.includes(emblem as Emblem)) s.plaque.emblem = emblem as Emblem;
   }
   s.streak = whole(src.streak, 0, 99);
   if (isObj(src.bats))

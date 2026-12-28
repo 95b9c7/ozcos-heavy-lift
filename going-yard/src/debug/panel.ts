@@ -3,7 +3,9 @@ import { eventFor } from "../sim/events";
 import { mountMusicLab } from "./music";
 import { dailyPlan, dayKey } from "../sim/modes";
 import { ABILITIES } from "../config/abilities";
-import { BIOMES } from "../config/biomes";
+import { BIOMES, ROUTE } from "../config/biomes";
+import { WORLD, WORLDS, type WorldId } from "../config/places";
+import { routeFor } from "../sim/yard";
 import { ITEMS } from "../config/equipment";
 import { UPGRADES } from "../config/upgrades";
 import { abbreviate, feet } from "../core/format";
@@ -57,6 +59,7 @@ export function mountDebug(game: Game): void {
     <p><b>Career</b> <input data-s="rings" type="number" min="0" value="10"><button data-l="rings">Set rings</button><button data-l="inducted">Set inductions</button><button data-l="ready">Reach the Hall bar</button></p>
     <p><select data-s="goal">${GOALS.map((g) => `<option value="${g.id}">${g.name}</option>`).join("")}</select><button data-l="advise">Best build</button><button data-l="styles">Compare strategies</button></p>
     <p><b>Rank</b> <input data-s="xp" type="number" value="1000"><button data-l="xp">+ XP</button><select data-s="rank">${RANKS.map((r, i) => `<option value="${i}">${r.name}</option>`).join("")}</select><button data-l="rank">Set, and celebrate</button><select data-s="park">${STADIUMS.map((s) => `<option value="${s.id}">${s.name}</option>`).join("")}</select><button data-l="park">Visit</button><button data-l="allskills">All skills (this session)</button><button data-l="noskills">Clear skills</button></p>
+    <p><b>Worlds</b> <select data-s="world">${WORLDS.map((w) => `<option value="${w.id}">${w.name}</option>`).join("")}</select><button data-l="world">Go</button><button data-l="yard">+25 deep</button><button data-l="route">Next route</button></p>
     <p><button data-l="migrate">Test migrations</button><button data-l="perf">Performance</button><button data-l="tips">Reset tips</button></p>
     <p><button data-l="music">Music lab</button></p>
     <p><b>Events</b> <select data-s="event"><option value="">Real schedule</option>${EVENTS.map((e) => `<option value="${e.id}">${e.name}</option>`).join("")}</select><button data-l="event">Force</button><button data-l="events">Next 40 hits</button><button data-l="noghost">Forget ghost</button></p>
@@ -81,6 +84,18 @@ export function mountDebug(game: Game): void {
     return loot.craft(p.data, id) ?? "";
   };
   const tools: Record<string, () => string | void> = {
+    world: () => {
+      p.data.inductions = Math.max(p.data.inductions, WORLD[pick("world") as WorldId].inductions);
+      p.data.world = pick("world") as WorldId;
+      return ROUTE.map((b) => b.name).join(", ");
+    },
+    yard: () => void (p.data.yard += 25),
+    route: () => {
+      const r = routeFor(p.data);
+      return r
+        .map((b) => `${b.name}: ${[b.rule, b.twist].filter(Boolean).join(" + ") || "no rule"}`)
+        .join("\n");
+    },
     xp: () => void p.change((s) => (s.xp += Number(pick("xp")))),
     rank: () => {
       const n = Number(pick("rank"));

@@ -70,6 +70,26 @@ export class ObjectsView {
         case "windTunnel":
           o.rotation.x = time * 1.6;
           break;
+        case "fan":
+          o.rotation.y = time * 5;
+          break;
+        case "cog":
+          o.rotation.z = -time * 1.5;
+          break;
+        case "piston":
+          y += Math.sin(time * 4 + w.spin) * 0.4;
+          break;
+        case "waterspout":
+          o.rotation.y = -time * 4;
+          break;
+        case "lens":
+          o.rotation.x = time * 0.8;
+          break;
+        case "bell":
+          o.rotation.z = Math.sin(time * 3 + w.spin) * 0.2;
+          break;
+        case "starRay":
+        case "bubble":
         case "balloon":
         case "blimp":
         case "ufo":

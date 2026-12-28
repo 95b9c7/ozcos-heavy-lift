@@ -1,3 +1,4 @@
+import { DIAMOND, PLACES as WORLDS } from "../src/config/places";
 import { describe, expect, it } from "vitest";
 import { BIOMES } from "../src/config/biomes";
 import {
@@ -119,7 +120,7 @@ describe("Out of the Park", () => {
 describe("arrangements", () => {
   it("gives every environment a place", () => {
     const listed = Object.values(PLACES).flatMap((p) => p.biomes);
-    expect(listed.sort()).toEqual(BIOMES.map((b) => b.id).sort());
+    expect(listed.sort()).toEqual([...BIOMES, ...WORLDS, DIAMOND].map((b) => b.id).sort());
     expect(placeOf("moon")).toBe("gloop");
   });
   it("drifts outward from the ballpark and trades drums for pads", () => {

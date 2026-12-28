@@ -1,7 +1,9 @@
 import { ABILITIES, ABILITY, type AbilityId } from "../config/abilities";
 import { type AchievementDef, ACHIEVEMENTS } from "../config/achievements";
-import { BIOMES } from "../config/biomes";
+import { BIOMES, ROUTE } from "../config/biomes";
 import { ITEM, ITEMS, STARTERS, type ItemDef } from "../config/equipment";
+import { type Plaque, finishOpen, worldOpen } from "../config/hall";
+import { PLACE, type WorldId } from "../config/places";
 import { hallBar } from "../config/balance";
 import { UPGRADE, UPGRADES, type UpgradeId } from "../config/upgrades";
 import { biomeIndexAt, mphAt, xAtFeet } from "../sim/distance";
@@ -40,10 +42,12 @@ export interface AttemptResult {
   xpBefore: number;
   xp: XpLine[];
 }
-/** Exclusive gear for every rank reached. */
+/** Gear that comes with a rank or a feat, and is never lost. */
+const deserved = (i: ItemDef, s: SaveData): boolean =>
+  i.rank ? rankAt(s.xp) + 1 >= i.rank : !!i.feat && s.loot.claimed.includes(i.feat);
+/** Exclusive gear for everything reached. */
 function wearRank(s: SaveData): void {
-  for (const i of ITEMS)
-    if (i.rank && rankAt(s.xp) + 1 >= i.rank && !s.owned.includes(i.id)) s.owned.push(i.id);
+  for (const i of ITEMS) if (deserved(i, s) && !s.owned.includes(i.id)) s.owned.push(i.id);
 }
 export type BuyAmount = 1 | 10 | "max";
 export const MAX_LOADOUT = 2;
@@ -154,7 +158,7 @@ export class Progress {
   itemState(i: ItemDef): "equipped" | "owned" | "buyable" | "poor" | "locked" {
     if (this.data.equipped[i.slot] === i.id) return "equipped";
     if (this.data.owned.includes(i.id)) return "owned";
-    if (i.rings || i.rank || i.unlockFt > this.data.allTimeFt) return "locked";
+    if (i.rings || i.rank || i.feat || i.unlockFt > this.data.allTimeFt) return "locked";
     return itemPrice(i) <= this.data.coins ? "buyable" : "poor";
   }
   buyItem(id: string): boolean {
@@ -202,6 +206,20 @@ export class Progress {
     return true;
   }
 
+  /** Changes where Classic hits go, if it is open. */
+  travelTo(id: WorldId): boolean {
+    if (!worldOpen(id, this.data.inductions)) return false;
+    this.data.world = id;
+    this.commit();
+    return true;
+  }
+  engrave(p: Partial<Plaque>): boolean {
+    if (p.finish && !finishOpen(p.finish, this.data.inductions)) return false;
+    Object.assign(this.data.plaque, p);
+    this.commit();
+    return true;
+  }
+
   // Skills
   get skillPoints(): number {
     return skillPoints(this.data.xp) - spent(this.data.skills);
@@ -244,7 +262,13 @@ export class Progress {
     const xp = hitXp(f, previousBest, allTimeBefore);
     d.xp += total(xp);
     const pay = payout(f, pitch, previousBest, d.biomes);
-    const discovered = BIOMES.slice(d.biomes + 1, f.furthestBiome + 1).map((b) => b.name);
+    const discovered = ROUTE.slice(d.biomes + 1, f.furthestBiome + 1).map((b) => b.name);
+    for (const { id, name } of ROUTE.slice(0, f.furthestBiome + 1))
+      if (PLACE[id] && !d.visited.includes(id)) {
+        d.visited.push(id);
+        if (!discovered.includes(name)) discovered.push(name);
+      }
+    if (d.world === "infinite") d.yard += f.furthestBiome;
     const homeRun = f.carryX >= xAtFeet(300);
     d.coins += pay.total;
     d.bestFt = Math.max(d.bestFt, ft);
@@ -348,7 +372,8 @@ export class Progress {
     const prizes = ACHIEVEMENTS.filter((a) => a.item && old.achievements.includes(a.id)).map(
       (a) => a.item!,
     );
-    const owned = [...new Set([...Object.values(STARTERS), ...prizes, ...earned])];
+    const kept = ITEMS.filter((i) => deserved(i, old)).map((i) => i.id);
+    const owned = [...new Set([...Object.values(STARTERS), ...prizes, ...kept, ...earned])];
     this.data = {
       ...fresh,
       rings: old.rings + this.pendingRings,
@@ -370,6 +395,10 @@ export class Progress {
       rankSeen: old.rankSeen,
       skills: old.skills,
       park: old.park,
+      world: old.world,
+      visited: old.visited,
+      yard: old.yard,
+      plaque: old.plaque,
       trials: old.trials,
       streak: old.streak,
       bats: old.bats,
@@ -401,7 +430,7 @@ export function upcoming(s: SaveData): Upcoming[] {
   const power = ABILITIES.find((a) => a.unlockFt > at);
   const pack = PACKS.find((p) => p.unlockFt > at);
   const item = ITEMS.filter(
-    (i) => !i.rings && !i.rank && i.unlockFt > at && Number.isFinite(i.unlockFt),
+    (i) => !i.rings && !i.rank && !i.feat && i.unlockFt > at && Number.isFinite(i.unlockFt),
   ).sort((a, b) => a.unlockFt - b.unlockFt)[0];
   const list: Upcoming[] = [];
   if (place) list.push({ icon: "up", kind: "New place", name: place.name, ft: place.ft });
@@ -427,7 +456,7 @@ export interface Milestone {
 }
 /** The next thing worth reaching from `ft`: a new place, or the standing record. */
 export function nextMilestone(ft: number, best: number): Milestone {
-  const next = BIOMES.find((b) => b.ft > ft);
+  const next = ROUTE.find((b) => b.ft > ft);
   const target =
     best > ft && (!next || best < next.ft)
       ? { ft: best, label: "Your record" }
@@ -436,7 +465,7 @@ export function nextMilestone(ft: number, best: number): Milestone {
         : { ft: 10 ** Math.ceil(Math.log10(ft + 1)), label: "Deeper space" };
   const from = Math.max(
     0,
-    ...BIOMES.filter((b) => b.ft <= ft).map((b) => b.ft),
+    ...ROUTE.filter((b) => b.ft <= ft).map((b) => b.ft),
     best <= ft ? best : 0,
   );
   const a = xAtFeet(from);

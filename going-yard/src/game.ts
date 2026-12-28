@@ -1,7 +1,10 @@
 import type { AbilityId } from "./config/abilities";
 import { ABILITY } from "./config/abilities";
 import { PHYSICS, POWER_BOUNCE, TIMING } from "./config/balance";
-import { ROUTE } from "./config/biomes";
+import { BIOMES, type Biome, ROUTE } from "./config/biomes";
+import { PR, RULES } from "./config/places";
+import { routeFor } from "./sim/yard";
+import { uSwell } from "./render/world";
 import { GEAR, UNIQUES } from "./config/cards";
 import { EVENT, type EventId } from "./config/events";
 import { STADIUM } from "./config/stadiums";
@@ -94,6 +97,9 @@ export class Game {
     event?: EventId;
   } = {};
 
+  /** The route made for the next Classic hit, so asking again costs nothing. */
+  private way: { key: string; route: Biome[] } = { key: "", route: BIOMES };
+
   constructor(
     readonly engine: Engine,
     readonly progress: Progress,
@@ -160,6 +166,15 @@ export class Game {
   /** Clothes and ballpark, as saved. */
   dress(): void {
     const d = this.progress.data;
+    // Never under a ball in the air. Modes always go the ordinary way, so scores compare.
+    if (!this.flight) {
+      if (this.run) this.engine.route(BIOMES);
+      else {
+        const key = `${d.world} ${d.world === "infinite" ? `${d.worldSeed} ${d.stats.attempts}` : ""}`;
+        if (key !== this.way.key) this.way = { key, route: routeFor(d) };
+        this.engine.route(this.way.route);
+      }
+    }
     const park = this.run?.plan.park ?? d.park;
     this.engine.visit(park);
     this.engine.dress(outfit(d));
@@ -558,6 +573,8 @@ export class Game {
     // Never slower than about half, so it reads as focus and not as a stall.
     if (this.phase === "flight" && this.flight?.focused) scale *= SK.focus.slow;
     this.timeScale = scale;
+    // The sea rises and falls on the same clock the flight uses to judge a landing.
+    uSwell.value = -Math.cos((this.flight?.time ?? this.time) * PR.swell.pace);
     const dt = real * scale;
     this.update(dt, real);
     const f = this.flight;
@@ -885,6 +902,30 @@ export class Game {
         this.ui.pop("+1 Power Bounce", "gold");
         this.audio.chime([79, 86], 0.06);
         break;
+      case "rule": {
+        const r = RULES[e.id];
+        const hex = Number("0x" + r.color.slice(1));
+        this.ui.pop(r.name, "ability", r.color);
+        this.audio.chime([67, 74, 81], 0.05, 0.12);
+        fx.shockwave(e.x + f.vx * 0.05, e.y, f.z, 8, hex, e.id !== "canopy", 0.55);
+        fx.burst(
+          e.x,
+          e.y,
+          f.z,
+          {
+            n: 30,
+            color: [hex, 0xffffff],
+            speed: 13,
+            size: 0.32,
+            life: 0.8,
+            gravity: e.id === "eruption" ? 9 : 1,
+          },
+          f.vx,
+        );
+        rig.shake(e.id === "eruption" ? 0.4 : 0.18);
+        this.buzz(18);
+        break;
+      }
       case "biome":
         // Runs keep the view clear. The place is named in the corner anyway.
         if (this.run) break;

@@ -44,7 +44,9 @@ import {
 import { RANKS } from "../config/ranks";
 import { SKILL, SKILLS, type SkillId, type TreeId } from "../config/skills";
 import { STADIUM, type StadiumId } from "../config/stadiums";
-import { parksPanel } from "./parks";
+import { hallTiers, parksPanel, plaque, worldsPanel } from "./parks";
+import { type Emblem, FEAT, FINISHES, type FinishId } from "../config/hall";
+import { RULES, type WorldId } from "../config/places";
 import { skillsPanel } from "./skills";
 import { type Settings, SWITCHES, type Switch, exportSave, importSave } from "../state/save";
 import { PACK_COLORS, PACK, type TierId } from "../config/packs";
@@ -259,6 +261,24 @@ export class UI {
       case "where":
         audio.tap();
         this.touring = v === "places";
+        this.draw();
+        break;
+      case "world":
+        if (p.travelTo(v as WorldId)) {
+          game.dress();
+          audio.chime([67, 74, 79, 86], 0.08, 0.14);
+          game.buzz(15);
+        } else audio.deny();
+        this.draw();
+        break;
+      case "finish":
+        if (p.engrave({ finish: v as FinishId })) audio.tap();
+        else audio.deny();
+        this.draw();
+        break;
+      case "emblem":
+        p.engrave({ emblem: v as Emblem });
+        audio.tap();
         this.draw();
         break;
       case "park":
@@ -486,7 +506,7 @@ export class UI {
       `<button class="nav" data-a="open" data-v="${id}">${icon(ic)}<span>${label}</span>${badge ? `<em>${badge === true ? "!" : badge}</em>` : ""}</button>`;
     this.el.home.innerHTML = `
       <header class="bar"><div class="purse" aria-label="Coins">${coins(d.coins)}</div>
-        ${d.rings ? `<div class="purse rings" aria-label="Hall of Fame rings">${icon("hall")}<b>${num(d.rings)}</b></div>` : ""}
+        ${d.rings ? `<div class="purse rings" style="--metal:${FINISHES[d.plaque.finish].metal[0]}" aria-label="Hall of Fame rings">${icon("hall")}<b>${num(d.rings)}</b></div>` : ""}
         <button class="rank-go" data-a="open" data-v="awards" aria-label="Career rank: ${RANKS[p.rank - 1].name}" style="--k:${rankProgress(d.xp).toFixed(3)}">${rankBadge(p.rank)}</button>
         <button class="round" data-a="open" data-v="settings" aria-label="Settings">${icon("settings")}</button></header>
       <h1 class="logo"><span>Going</span><span>Yard</span></h1>
@@ -664,7 +684,10 @@ export class UI {
   place(index: number, isNew: boolean): void {
     const b = ROUTE[index];
     const e = this.el.place;
-    e.innerHTML = `${isNew ? "<small>New place</small>" : ""}<b>${b.name}</b><span>${b.blurb}</span>`;
+    const rules = [b.rule, b.twist]
+      .map((r) => (r ? `<i style="--ev:${RULES[r].color}">${RULES[r].name}</i>` : ""))
+      .join("");
+    e.innerHTML = `${isNew ? "<small>New place</small>" : ""}<b>${b.name}</b><span>${b.blurb}</span>${rules}`;
     e.className = "place";
     void e.offsetWidth;
     e.className = "place on";
@@ -889,9 +912,9 @@ export class UI {
     const p = this.panelOpen;
     const body = {
       modes: () =>
-        `<div class="seg" role="group" aria-label="Play section"><button data-a="where" data-v="" aria-pressed="${!this.touring}">Modes</button><button data-a="where" data-v="places" aria-pressed="${this.touring}">Ballparks</button></div>` +
+        `<div class="seg" role="group" aria-label="Play section"><button data-a="where" data-v="" aria-pressed="${!this.touring}">Modes</button><button data-a="where" data-v="places" aria-pressed="${this.touring}">Places</button></div>` +
         (this.touring
-          ? `<div class="scroll">${parksPanel(this.game.progress.data)}</div>`
+          ? `<div class="scroll">${worldsPanel(this.game.progress.data)}${parksPanel(this.game.progress.data)}</div>`
           : this.runs.panel()),
       upgrades: () => this.upgrades(bought),
       packs: () => this.loot.packs(),
@@ -981,7 +1004,7 @@ export class UI {
         : st === "owned"
           ? `<button class="big" data-a="equip" data-v="${sel.id}">Equip</button>`
           : st === "locked"
-            ? `<p class="need">${icon("lock")} ${sel.rings ? `Hall of Fame induction ${sel.rings}` : sel.rank ? `Career rank: ${RANKS[sel.rank - 1].name}` : `Hit one ${feet(sel.unlockFt)} ft`}</p>`
+            ? `<p class="need">${icon("lock")} ${sel.rings ? `Hall of Fame induction ${sel.rings}` : sel.feat ? `${sel.feat.startsWith("tour") ? "See" : "Infinite Yard:"} ${FEAT[sel.feat].name.replace(/^A/, "a")}` : sel.rank ? `Career rank: ${RANKS[sel.rank - 1].name}` : `Hit one ${feet(sel.unlockFt)} ft`}</p>`
             : `<button class="big" data-a="buy" data-v="${sel.id}" ${st === "poor" ? "disabled" : ""}>${coins(itemPrice(sel))}</button>`;
     return `<div class="tabs" role="group" aria-label="Gear type">${tabs}</div><div class="scroll"><div class="items">${cards}</div></div>
       <div class="detail" style="--r:${RARITY[sel.rarity].color}"><div class="thumb" data-thumb="${sel.id}"></div><div><span class="rar">${RARITY[sel.rarity].name}</span><h3>${sel.name}</h3><p>${sel.blurb}</p>
@@ -1031,9 +1054,9 @@ export class UI {
         ? `<p class="lead"><b>Start a new career now?</b> Coins, upgrades and shop gear go back to zero.</p><div class="two"><button class="big alt" data-a="confirm" data-v="">Not yet</button><button class="big" data-a="induct" data-v="">Induct me</button></div>`
         : `<button class="big" data-a="confirm" data-v="induct">Retire for ${rings} rings</button>`;
     return `<div class="scroll hall"><p class="lead">Retire a great career and start the next one stronger. It's optional, and your rings never go away.</p>
-      <div class="plaque">${icon("hall")}<b>${num(d.rings)}</b><span>${d.rings === 1 ? "ring" : "rings"} · ${d.inductions} induction${d.inductions === 1 ? "" : "s"}</span></div>
+      ${plaque(d)}
       <table class="pay"><tbody><tr><td>Earnings bonus</td><td>${pct(now)}${rings ? ` → <b>${pct(then)}</b>` : ""}</td></tr><tr><td>Power bonus</td><td>${pct(ringWeight(d.rings) * PRESTIGE.powerPerRing)}${rings ? ` → <b>${pct(ringWeight(d.rings + rings) * PRESTIGE.powerPerRing)}</b>` : ""}</td></tr>${prize ? `<tr><td>Next induction gift</td><td><b>${prize.name}</b></td></tr>` : ""}</tbody></table>
-      <div class="split"><div><h3>Resets</h3><ul><li>Coins</li><li>Upgrade levels</li><li>Shop gear</li><li>Career record and place bonuses</li></ul></div><div><h3>Stays</h3><ul><li>Rings and Hall gear</li><li>Unlocked powers</li><li>Career rank, skills, awards and prizes</li><li>Packs, cards and tokens</li><li>All-time best and gear unlocks</li></ul></div></div>${act}</div>`;
+      <div class="split"><div><h3>Resets</h3><ul><li>Coins</li><li>Upgrade levels</li><li>Shop gear</li><li>Career record and place bonuses</li></ul></div><div><h3>Stays</h3><ul><li>Rings and Hall gear</li><li>Unlocked powers</li><li>Career rank, skills, awards and prizes</li><li>Packs, cards and tokens</li><li>All-time best and gear unlocks</li></ul></div></div>${act}${hallTiers(d)}</div>`;
   }
 
   private settings(): string {

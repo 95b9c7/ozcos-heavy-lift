@@ -1,6 +1,6 @@
 /**
  * Plays the production build in a real browser, by touch, like a person would.
- * Usage: npm run build && npm run test:e2e [-- play|packs|builds|modes|events|career|offline|sizes]
+ * Usage: npm run build && npm run test:e2e [-- play|packs|builds|modes|events|career|worlds|offline|sizes]
  * Needs Playwright available globally or in the project.
  */
 import { spawn } from "node:child_process";
@@ -401,6 +401,53 @@ async function career() {
   await ctx.close();
 }
 
+async function worlds() {
+  const { ctx, page, errors } = await open(320, 568);
+  const tap = (sel) => page.locator(sel).first().dispatchEvent("click");
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("going-yard/save")));
+  await load(page, {
+    version: 5,
+    xp: 2000,
+    rankSeen: 5,
+    coins: 50,
+    bestFt: 90_000,
+    allTimeFt: 9_000_000,
+    inductions: 5,
+    rings: 40,
+    upgrades: { strength: 30, batSpeed: 25 },
+    stats: { attempts: 60 },
+    settings: { quality: "low", impactFrames: false },
+  });
+  await tap("[data-a=open][data-v=modes]");
+  await tap("[data-a=where][data-v=places]");
+  check((await page.locator("[data-a=world]").count()) === 3, "five inductions open two worlds");
+  await tap("[data-a=world][data-v=multiverse]");
+  check((await saved()).world === "multiverse", "and one can be chosen");
+  const wide = () =>
+    page.evaluate(() => {
+      const p = document.querySelector(".panel .scroll");
+      return p.scrollWidth > p.clientWidth + 1;
+    });
+  check(!(await wide()), "the list fits the smallest phone");
+  await page.screenshot({ path: "shots/worlds.png" });
+  await tap(".panel [data-a=close]");
+  await tap("[data-a=open][data-v=hall]");
+  await tap("[data-a=finish][data-v=prism]");
+  await tap("[data-a=emblem][data-v=star]");
+  const s = await saved();
+  check(s.plaque.finish === "prism" && s.plaque.emblem === "star", "the plaque can be changed");
+  check(!(await wide()), "and fits too");
+  await tap(".panel [data-a=close]");
+  await page.reload();
+  await page.waitForSelector(".play");
+  await tap(".home [data-a=play]");
+  check(await swing(page), "a hit in the Multiverse");
+  await page.waitForSelector(".sheet:not([hidden])", { timeout: 100_000 });
+  check((await saved()).visited.includes("neonhood"), "records the places it saw");
+  check(errors.length === 0, `no errors ${errors.join()}`);
+  await ctx.close();
+}
+
 async function modes() {
   const { ctx, page, errors } = await open(393, 760);
   const tap = (sel) => page.locator(sel).first().dispatchEvent("click");
@@ -502,6 +549,7 @@ try {
     modes,
     events,
     career,
+    worlds,
     offline,
     sizes,
   })) {

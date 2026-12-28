@@ -3,12 +3,13 @@ import type { UniqueId } from "../config/cards";
 import { PICKUP, PICKUPS, type TierId } from "../config/packs";
 import { EVENT_RULES as ER, type EventId } from "../config/events";
 import { PHYSICS as P, POWER_BOUNCE as PB } from "../config/balance";
-import { BIOMES, ROUTE } from "../config/biomes";
+import { BIOMES, type Biome, ROUTE } from "../config/biomes";
 import { type ObjectId, SURFACES, type SurfaceId, objectDef } from "../config/objects";
 import { clamp, lerp } from "../core/math";
 import { Rng, hash2 } from "../core/rng";
 import { type BiomeMix, biomeIndexAt, biomeMix, feetAt, xAtFeet } from "./distance";
 import type { Launch } from "./hitting";
+import { PR, type RuleId } from "../config/places";
 import { SK, type SkillId } from "../config/skills";
 import type { PlayerStats } from "./stats";
 import { groundY } from "./terrain";
@@ -64,6 +65,7 @@ export type FlightEvent =
   | { t: "pack"; tier: TierId; x: number; y: number; z: number }
   | { t: "unique"; id: UniqueId }
   | { t: "skill"; id: SkillId }
+  | { t: "rule"; id: RuleId; x: number; y: number }
   | { t: "dive" }
   | { t: "stop" };
 
@@ -99,6 +101,20 @@ const BAD_LANDING: Partial<Record<ObjectId, number>> = {
   tree: 0.8,
   sandTrap: 0.6,
 };
+/** Other worlds put their own things where the ball will land. Worked out once for each place. */
+const landings = new Map<string, [good: typeof GOOD_LANDING, bad: typeof BAD_LANDING]>();
+function landing(b: Biome): [typeof GOOD_LANDING, typeof BAD_LANDING] {
+  if (!b.rule) return [GOOD_LANDING, BAD_LANDING];
+  let t = landings.get(b.id);
+  if (!t) {
+    const only = (...roles: string[]) =>
+      Object.fromEntries(
+        Object.entries(b.objects).filter(([k]) => roles.includes(objectDef(k as ObjectId).role)),
+      );
+    landings.set(b.id, (t = [only("launch"), only("block", "patch")]));
+  }
+  return Object.keys(t[1]).length ? t : [t[0], BAD_LANDING];
+}
 /** From here up, there is no ordinary gravity. */
 const FAR = BIOMES.findIndex((b) => b.id === "atmosphere");
 const FREE_ORBS: AbilityId[] = ["rocket", "magnet", "gravity", "superBounce"];
@@ -212,6 +228,12 @@ export class Flight {
   private readonly fired: Partial<Record<SkillId, number>> = {};
   private still = 0;
   private burn = 0;
+  /** Times each place rule has fired, and what some of them count towards the next. */
+  private readonly ruled: Partial<Record<RuleId, number>> = {};
+  private readonly tally: Partial<Record<RuleId, number>> = {};
+  /** Seconds of upside-down gravity left, and of free gliding on ice. */
+  private upside = 0;
+  private glide = 0;
   private readonly kinds = new Set<ObjectId>();
   private readonly mix: BiomeMix = { a: 0, b: 0, t: 0 };
 
@@ -245,6 +267,27 @@ export class Flight {
       this.charges++;
     this.spawnAhead();
     this.direct();
+  }
+
+  /** Whether the place the ball is in goes by this rule. */
+  private under(id: RuleId): boolean {
+    const b = ROUTE[biomeIndexAt(this.x)];
+    return b.rule === id || b.twist === id;
+  }
+  /** Uses up one firing of a place rule, if any are left. */
+  private fires(id: RuleId, most: number, loud = true): boolean {
+    const n = this.ruled[id] ?? 0;
+    if (n >= most) return false;
+    this.ruled[id] = n + 1;
+    if (loud) this.events.push({ t: "rule", id, x: this.x, y: this.y });
+    return true;
+  }
+  private counts(id: RuleId, by = 1): number {
+    return (this.tally[id] = (this.tally[id] ?? 0) + by);
+  }
+  /** Whether the sea is rising where the ball is. Drawn from the same clock. */
+  static rising(time: number): boolean {
+    return Math.sin(time * PR.swell.pace) > 0;
   }
 
   private knows(id: SkillId): boolean {
@@ -436,6 +479,7 @@ export class Flight {
     biomeMix(this.x, this.mix);
     const { a, b, t } = this.mix;
     const dragScale = lerp(ROUTE[a].drag, ROUTE[b].drag, t);
+    this.upside = Math.max(0, this.upside - dt);
     const heavy = Math.max(0, this.tired - P.heavyAfter);
     this.still = Math.max(0, this.still - dt);
     if (this.burn > 0) {
@@ -459,6 +503,13 @@ export class Flight {
       const h = this.altitude;
       if (h > P.softCeiling)
         this.vy -= (h - P.softCeiling) * P.softCeilingPull * dt * (g / P.gravity) * 2;
+    }
+    if (this.under("pull")) this.vx += (PR.pull.push + this.ref * PR.pull.ref) * dt;
+    if (this.under("updraft") && this.vy < -PR.updraft.fall)
+      this.vy += (-PR.updraft.fall - this.vy) * PR.updraft.catch * dt;
+    if (!this.rolling && this.under("solar") && this.counts("solar", dt) >= PR.solar.seconds) {
+      this.tally.solar = 0;
+      if (this.charges < PB.maxCharges && this.fires("solar", PR.solar.most)) this.charge();
     }
     if (this.event === "hurricane" && !this.rolling) {
       const w = ER.hurricane;
@@ -487,6 +538,15 @@ export class Flight {
     }
     this.x += this.vx * dt;
     this.z += this.vz * dt;
+    if (this.vy > 0 && !this.rolling && this.under("canopy")) {
+      const roof = groundY(this.x, 0) + PR.canopy.height;
+      if (py < roof && py + this.vy * dt >= roof && this.fires("canopy", PR.canopy.most)) {
+        const z = this.zest();
+        this.vy *= -PR.canopy.bounce;
+        this.vx += (PR.canopy.push + this.ref * PR.canopy.ref) * z;
+        this.addCombo(1);
+      }
+    }
     this.reach[this.rolling ? "roll" : this.by] += this.vx * dt;
     if (!this.rolling) this.y += this.vy * dt;
     this.collide(px, py, pz, dt);
@@ -546,6 +606,7 @@ export class Flight {
   private gravity(): number {
     const { a, b, t } = this.mix;
     return (
+      (this.upside > 0 ? PR.flip.gravity : 1) *
       P.gravity *
       (1 + Math.max(0, this.tired - P.heavyAfter) * P.heavyRate) *
       lerp(ROUTE[a].gravity, ROUTE[b].gravity, t) *
@@ -567,7 +628,13 @@ export class Flight {
     const s = SURFACES[this.surface()];
     const roll =
       (this.fx.ghost > 0 ? Math.min(s.roll, 5) : s.roll) /
-      (this.knows("longRoll") ? SK.longRoll : 1);
+      (this.knows("longRoll") ? SK.longRoll : 1) /
+      (this.under("conveyor") ? 1 / PR.conveyor.roll : 1);
+    if (this.glide > 0) {
+      this.glide -= dt;
+      this.vy = 0;
+      return;
+    }
     const slope = groundY(this.x + 1, this.z) - groundY(this.x - 1, this.z);
     this.vx -= (roll / this.stats.roll + slope * 2 + fatigue * 8) * dt;
     this.vx -= (this.vx * P.rollLinear * (roll / 5) * dt) / Math.sqrt(this.stats.roll);
@@ -598,7 +665,13 @@ export class Flight {
       const d = objectDef(o.id);
       if (d.role !== "patch") continue;
       if (Math.abs(o.x - this.x) < d.hx && Math.abs(o.z - this.z) < d.hz + 1)
-        return o.id === "sandTrap" ? "sand" : o.id === "puddle" ? "water" : (o.id as "mud" | "ice");
+        return o.id === "lavaPool"
+          ? "lava"
+          : o.id === "sandTrap"
+            ? "sand"
+            : o.id === "puddle"
+              ? "water"
+              : (o.id as "mud" | "ice");
     }
     return this.x < 92 ? "grass" : ROUTE[biomeIndexAt(this.x)].surface;
   }
@@ -625,6 +698,10 @@ export class Flight {
         e = Math.max(e, 0.5);
         loss *= 0.45;
       } else loss = Math.min(0.6, loss * 1.7);
+    }
+    if (this.under("grace") && impact > 6 && !this.armed && this.fires("grace", PR.grace.most)) {
+      e = Math.max(e, PR.grace.e);
+      loss = 0;
     }
     if (this.has("rubber") && this.bounces % 3 === 2 && impact > 4) {
       this.events.push({ t: "unique", id: "rubber" });
@@ -669,6 +746,9 @@ export class Flight {
       this.skill("skipper", SK.skipper.most)
     )
       this.vy = SK.skipper.up + this.ref * SK.skipper.ref;
+    const { rule, twist } = ROUTE[biomeIndexAt(this.x)];
+    if (rule) this.rebound(rule);
+    if (twist) this.rebound(twist);
     const sweet = this.sweet && this.by === "power";
     this.armed = this.sweet = false;
     this.bounces++;
@@ -688,6 +768,39 @@ export class Flight {
       this.vy = 0;
       this.events.push({ t: "roll" });
     } else this.direct();
+  }
+
+  /** What the ground of this place does to a ball that has just bounced. */
+  private rebound(rule: RuleId): void {
+    const { ref } = this;
+    if (rule === "eruption") {
+      const p = PR.eruption;
+      if (this.counts(rule) % p.every === 0 && this.fires(rule, p.most)) {
+        const z = this.zest();
+        this.vy = Math.max(this.vy, (p.lift + ref * p.liftRef) * z);
+        this.vx += (p.push + ref * p.ref) * z;
+      }
+    } else if (rule === "conveyor") {
+      if (this.fires(rule, PR.conveyor.most, false))
+        this.vx += PR.conveyor.push + ref * PR.conveyor.ref;
+    } else if (rule === "flip") {
+      if (this.vy > P.minBounceSpeed && this.fires(rule, PR.flip.most))
+        this.upside = PR.flip.seconds;
+    } else if (rule === "swell") {
+      const p = PR.swell;
+      if (Flight.rising(this.time) && this.fires(rule, p.most)) {
+        const z = this.zest();
+        this.vy = Math.max(this.vy, (p.lift + ref * p.liftRef) * z);
+        this.vx += (p.push + ref * p.ref) * z;
+      }
+    } else if (rule === "bubbles") {
+      const p = PR.bubbles;
+      if (this.vy < p.lift && this.fires(rule, p.most)) this.vy = p.lift + ref * p.ref;
+    } else if (rule === "rift") {
+      if (this.counts(rule) % PR.rift.every === 0 && this.fires(rule, PR.rift.most))
+        this.fx.warp = PR.rift.seconds;
+    } else if (rule === "slick" && this.vy < P.minBounceSpeed && this.fires(rule, 3))
+      this.glide = PR.slick.glide;
   }
 
   /** Event launchers are already limited in number, so they don't wear the others out. */
@@ -741,6 +854,13 @@ export class Flight {
   private smashed(): void {
     this.smashes++;
     this.addCombo(1);
+    if (this.under("rotten") && this.fires("rotten", PR.rotten.most, false))
+      this.vx += PR.rotten.push + this.ref * PR.rotten.ref;
+    if (this.under("resonance")) {
+      const n = Math.min(PR.resonance.most, this.counts("resonance"));
+      if (this.fires("resonance", PR.resonance.most * 2, n === 3 || n === PR.resonance.most))
+        this.vx += (PR.resonance.push + this.ref * PR.resonance.ref) * (n / 2);
+    }
     if (this.smashes % SK.chain.every === 0 && this.skill("chain", SK.chain.most)) this.charge();
   }
 
@@ -805,7 +925,12 @@ export class Flight {
   private touch(o: WorldObject): void {
     const d = objectDef(o.id);
     // World boosts strengthen the part of each push that grows with the hit.
-    const r = this.ref * (1 + this.stats.env);
+    const chain =
+      d.role === "launch" && this.under("arcade")
+        ? 1 + Math.min(PR.arcade.most, this.counts("arcade") - 1) * PR.arcade.step
+        : 1;
+    const r = this.ref * (1 + this.stats.env) * chain;
+    if (chain > 1 && this.tally.arcade === PR.arcade.most + 1) this.fires("arcade", 1);
     let smashed = false;
     let good = true;
     if (this.fx.ghost > 0 && d.role === "block") return;
@@ -846,8 +971,12 @@ export class Flight {
         const z = this.zest();
         this.vx += (6 + r * 0.08) * z;
         this.vy = Math.max(this.vy, 0) + (8 + r * 0.05) * z;
-      } else if (o.id === "portal") this.fx.warp = ER.portal.time;
-      else this.fx.gravity = Math.max(this.fx.gravity, 3);
+      } else if (o.id === "portal")
+        this.fx.warp = this.event === "portal" ? ER.portal.time : PR.rift.seconds;
+      else if (o.id === "bubble") {
+        this.fx.gravity = Math.max(this.fx.gravity, 1.3);
+        this.vy = Math.max(this.vy, 7 + r * 0.03);
+      } else this.fx.gravity = Math.max(this.fx.gravity, 3);
       this.addCombo(1);
     } else if (d.role === "launch") {
       this.by = "stunt";
@@ -874,6 +1003,49 @@ export class Flight {
           this.vx += 2 + (5 + r * 0.1) * z;
           this.vy = Math.max(11 + (10 + r * 0.1) * z, bounce);
           break;
+        // Straight up, and not much further on.
+        case "vent":
+        case "geyser":
+        case "piston":
+        case "waterspout": {
+          // A piston is only as good as its timing.
+          const stroke =
+            o.id === "piston" ? 0.75 + 0.5 * Math.abs(Math.sin(this.time * 2 + o.spin)) : 1;
+          this.vy = Math.max((14 + (10 + r * 0.11) * z) * stroke, bounce);
+          this.vx += (1 + r * 0.02) * z;
+          break;
+        }
+        // Forward, like a boost pad that isn't on the ground.
+        case "sail":
+        case "lens":
+        case "vineNet":
+          this.vx += 2 + (5 + r * 0.12) * z;
+          this.vy = Math.max(this.vy * 0.5, 5 + r * 0.025);
+          break;
+        case "cog": {
+          // Teeth throw it high or long, depending on where they are.
+          const high = Math.sin(this.time * 2.2 + o.spin) > 0;
+          this.vy = Math.max(8 + (high ? 13 + r * 0.1 : 4 + r * 0.03) * z, bounce * 0.8);
+          this.vx += (high ? 1 + r * 0.02 : 5 + r * 0.12) * z;
+          break;
+        }
+        case "prism":
+          // Falling speed leaves as forward speed.
+          smashed = true;
+          this.vx += (2 + r * 0.05 + up * 0.35) * z;
+          this.vy = Math.max(9 + r * 0.03, bounce * 0.5);
+          break;
+        case "flipPad":
+          this.vy = Math.max(9 + (5 + r * 0.04) * z, bounce * 0.8);
+          this.vx += (2 + r * 0.04) * z;
+          this.upside = PR.flip.seconds * 1.2;
+          break;
+        case "bell": {
+          const n = Math.min(4, this.touched.bell ?? 1);
+          this.vy = Math.max(9 + (7 + r * 0.06) * z * (0.8 + n * 0.2), bounce);
+          this.vx += (2 + r * 0.04) * z * (0.8 + n * 0.2);
+          break;
+        }
         case "ramp":
           this.vy = Math.max(8 + Math.min(this.vx * 0.36, 45) * z, bounce);
           break;
@@ -892,7 +1064,7 @@ export class Flight {
       }
       this.addCombo(1);
       this.direct();
-    } else if (d.role === "block" && o.id !== "fence" && this.skill("wrecker", SK.wrecker)) {
+    } else if (d.role === "block" && (this.under("rotten") || this.skill("wrecker", SK.wrecker))) {
       this.shatter(o);
       return;
     } else {
@@ -1078,13 +1250,14 @@ export class Flight {
 
     // Something at the landing spot.
     const fate = rng.next();
+    const [good, bad] = landing(ROUTE[biomeIndexAt(land[0])]);
     const table =
       fate < 0.4 + luck * 0.8
-        ? GOOD_LANDING
+        ? good
         : fate < 0.4 + luck * 0.8 + 0.2 * (1 - luck)
           ? this.knows("lucky")
             ? null
-            : BAD_LANDING
+            : bad
           : null;
     this.clearAround(land[0], 9);
     if (table && Math.abs(land[0] - 92) > 10)

@@ -3,13 +3,13 @@
 The working record of the expansion: what exists, what is next, why the numbers are what they are,
 and what has and has not been tested. Update it in the same commit as the work.
 
-| Phase            | Contents                                                                            | State     |
-| ---------------- | ----------------------------------------------------------------------------------- | --------- |
-| 1. Refinement    | Audit, economy, sets, performance, responsiveness, builds, quality of life          | Done      |
-| 2. Replayability | Daily, Derby, Target, Trick Shot, Survival, Sandbox done. World events, ghosts left | Half done |
-| 3. Career        | XP, ranks, rewards, four skill trees, stadiums, lifetime statistics                 | Pending   |
-| 4. Endgame       | Hall of Fame rewards, exclusive places, evolution, Infinite Yard                    | Pending   |
-| 5. Polish        | Visual and audio pass, accessibility, optimization, regression, deployment          | Pending   |
+| Phase            | Contents                                                                   | State     |
+| ---------------- | -------------------------------------------------------------------------- | --------- |
+| 1. Refinement    | Audit, economy, sets, performance, responsiveness, builds, quality of life | Done      |
+| 2. Replayability | Daily, Derby, Target, Trick Shot, Survival, Sandbox, world events, ghosts  | Done      |
+| 3. Career        | XP, ranks, rewards, four skill trees, stadiums, lifetime statistics        | Done      |
+| 4. Endgame       | Hall of Fame rewards, exclusive places, evolution, Infinite Yard           | Half done |
+| 5. Polish        | Visual and audio pass, accessibility, optimization, regression, deployment | Pending   |
 
 ## Audit
 
@@ -273,6 +273,34 @@ mode rules, so there is one scoring system. Stars pay tokens, a pack for the thi
 Goals come from `npx tsx tools/challenges.ts 40`: one star for most people, two for a regular player
 and three for about one expert run in three.
 
+## Phase 4
+
+- [x] Hall of Fame tiers at 1, 3, 5, 10 and 25 inductions
+- [x] Fifteen new places in three worlds, and the Infinite Yard
+- [x] Advanced interactions: 23 new objects and 15 place rules
+- [ ] Equipment evolution
+
+### Worlds
+
+- A world is another list of sixteen places over **the same feet**. Distances, payouts, unlocks and
+  achievements don't move, so nothing already earned changes meaning (`src/config/places.ts`).
+- Each place has its own scenery, landmark, light, things to hit and **one rule**. Every rule has a
+  limit per hit, and pushes scale with the launch, so timing stays the biggest part of a hit.
+- Modes, dailies and challenges always use the ordinary way out, so scores can be compared.
+- **The Infinite Yard** makes a new route for every hit from the save, so a reload changes nothing.
+  Any place can fill any stretch, which keeps that stretch's gravity and air. Places can borrow a
+  second rule, more often at each depth milestone. One hit in ten has the Perfect Diamond somewhere.
+- Seeing all of a world, and going deeper into the Yard, pays tokens, packs and six looks. No stats.
+- `npx tsx tools/places.ts world 40 90` measures whole hits. `place 60` measures each place alone.
+
+| Career length  | Parallel Earth, ground / coins | Multiverse    | Beyond Reality |
+| -------------- | ------------------------------ | ------------- | -------------- |
+| 60 swings, bot | ×0.99 / ×0.97                  | ×0.98 / ×0.93 | ×1.07 / ×1.66  |
+| 90 swings, bot | ×1.01 / ×1.16                  | ×1.01 / ×1.31 | ×1.11 / ×2.30  |
+
+Coins rise faster than ground because each stretch is worth many times the one before. Beyond
+Reality is richer than Earth on purpose. It takes ten inductions to open.
+
 ## Soundtrack: "Out of the Park"
 
 One piece, 112 BPM, 7/4 as 3+2+2, D Dorian, 16 measures (60 s). It starts at the first touch and
@@ -317,6 +345,7 @@ None of this has been done. Use one recent iPhone (Safari) and one mid-range And
 - [ ] The promotion screen appears at a good moment and doesn't interrupt a quick "Again"
 - [ ] Absolute Focus slows time gently and does not feel like a stutter
 - [ ] Championship Arena keeps a steady frame rate on an older phone
+- [ ] The Inverted Forest and the Dyson Sphere keep a steady frame rate, and nothing blocks the view
 - [ ] Vibration on Android. iPhones have none in Safari
 - [ ] Finding a build finishes within about ten seconds and the screen keeps moving
 - [ ] Target Practice: the drop feels fair, and the ring is easy to follow

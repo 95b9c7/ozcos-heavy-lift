@@ -1,8 +1,20 @@
 import { BIOMES } from "../config/biomes";
 import { STADIUMS, type StadiumDef, type StadiumId, stadiumNeeds } from "../config/stadiums";
 import type { SaveData } from "../state/save";
+import {
+  DEPTHS,
+  EMBLEMS,
+  FEAT,
+  FINISHES,
+  type FinishId,
+  HALL,
+  finishOpen,
+  placesOf,
+} from "../config/hall";
+import { PLACE, RULES, WORLDS, WORLD } from "../config/places";
 import { icon } from "./icons";
 
+const num = (n: number) => Math.floor(n).toLocaleString("en-US");
 /** The skyline behind each fence, in a 100 by 60 frame with the ground at 44. */
 const SHAPES: Record<StadiumId, string> = {
   field: "M6 44V22h2v-6h8v6h2v22zM58 44V24h26v20z",
@@ -27,6 +39,56 @@ function picture(s: StadiumDef): string {
   return `<svg class="park-pic" viewBox="0 0 100 60" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><linearGradient id="g-${s.id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${hex(top)}"/><stop offset="1" stop-color="${hex(low)}"/></linearGradient></defs>
     <path d="M0 0h100v60H0z" fill="url(#g-${s.id})"/><path d="${SHAPES[s.id]}" fill="${hex(night ? s.trim : s.steel)}" fill-rule="evenodd" stroke="#1b2036" stroke-width="1.6"/>
     <path d="M0 40h100v6H0z" fill="${hex(s.wall)}"/><path d="M0 39h100v1.800H0z" fill="${hex(s.trim)}"/><path d="M0 45.500h100V60H0z" fill="${s.grass[0]}"/><path d="M0 50h100v4.500H0z" fill="${s.grass[1]}"/></svg>`;
+}
+
+/** The way out that Classic hits take. */
+export function worldsPanel(d: SaveData): string {
+  const cards = WORLDS.map((w) => {
+    const shut = d.inductions < w.inductions;
+    const on = d.world === w.id;
+    const places = placesOf(w.id);
+    const seen = places.filter((p) => d.visited.includes(p));
+    const next = DEPTHS.find((f) => f.at(d)[0] < f.at(d)[1]);
+    const more = shut
+      ? `<p>${icon("lock")} ${w.inductions} inductions (you have ${d.inductions})</p>`
+      : `<p>${w.text}</p>` +
+        (places.length
+          ? `<p class="postcards">${places.map((p) => (seen.includes(p) ? `<i style="--c:${hex(PLACE[p].sky[1])}">${PLACE[p].name}</i>` : `<i class="blank">?</i>`)).join("")}</p>`
+          : w.id === "infinite"
+            ? `<p><b>${num(d.yard)}</b> places deep${next ? `. Next prize at ${next.at(d)[1]}` : ""}</p>`
+            : "");
+    return `<li class="world ${shut ? "shut" : ""} ${on ? "on" : ""}" style="--c:${w.color}"><span class="orb">${icon(shut ? "lock" : w.icon)}</span><div><h3>${w.name}</h3>${more}</div>${shut ? "" : `<button class="price go" data-a="world" data-v="${w.id}" ${on ? "disabled" : ""} aria-label="${on ? `Hits go through ${w.name}` : `Send hits through ${w.name}`}">${on ? "Here" : "Go"}</button>`}</li>`;
+  }).join("");
+  return `<h3 class="sub">Where hits go</h3><p class="lead">Same distances, different places. Each one plays by a rule of its own. Modes always use The Way Out.</p><ul class="parks">${cards}</ul>`;
+}
+
+/** The Hall of Fame plaque, in the finish and with the mark the player chose. */
+export function plaque(d: SaveData): string {
+  const f = FINISHES[d.plaque.finish];
+  const chooser = d.inductions
+    ? `<div class="engrave" role="group" aria-label="Plaque">${(Object.keys(FINISHES) as FinishId[])
+        .map((id) => {
+          const open = finishOpen(id, d.inductions);
+          const { metal, name } = FINISHES[id];
+          return `<button data-a="finish" data-v="${id}" ${open ? "" : "disabled"} aria-pressed="${d.plaque.finish === id}" aria-label="${name} finish" style="--a:${metal[0]};--b:${metal[1]}">${open ? "" : icon("lock")}</button>`;
+        })
+        .join("")}</div><div class="engrave marks" role="group" aria-label="Emblem">${EMBLEMS.map(
+        (e) =>
+          `<button data-a="emblem" data-v="${e}" aria-pressed="${d.plaque.emblem === e}" aria-label="${e === "hall" ? "Ring" : e === "derby" ? "Bat" : e === "crit" ? "Bolt" : e[0].toUpperCase() + e.slice(1)} emblem">${icon(e)}</button>`,
+      ).join("")}</div>`
+    : "";
+  const title = [...HALL].reverse().find((t) => t.inductions <= d.inductions);
+  return `<div class="plaque ${d.plaque.finish}" style="--a:${f.metal[0]};--b:${f.metal[1]};--t:${f.ink}">${icon(d.plaque.emblem)}<b>${num(d.rings)}</b><span>${d.rings === 1 ? "ring" : "rings"} · ${d.inductions} induction${d.inductions === 1 ? "" : "s"}</span>${title ? `<small>${title.name}</small>` : ""}</div>${chooser}`;
+}
+/** What the next inductions open. */
+export function hallTiers(d: SaveData): string {
+  return `<h3 class="sub">Hall tiers</h3><ol class="tiers">${HALL.map((t) => {
+    const done = t.inductions <= d.inductions;
+    const gift = t.world
+      ? `${WORLD[t.world].text}, and ${t.finish === "infinite" ? "an" : "a"} ${FINISHES[t.finish].name.toLowerCase()} plaque`
+      : "The Hall of Fame Grounds, The Immortal bat, and your own plaque";
+    return `<li class="${done ? "done" : ""}"><b>${done ? icon("check") : t.inductions}</b><div><h4>${t.name}</h4><p>${gift}</p></div></li>`;
+  }).join("")}</ol>`;
 }
 
 /** Home fields to choose from. Looks only. */

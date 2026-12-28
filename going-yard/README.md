@@ -146,6 +146,21 @@ Unlocks at 1,000,000 ft and is always optional. Each induction raises the distan
 - **Keeps:** packs, cards, tokens, rings, all-time record, achievements and their gear, lifetime stats, settings.
 - **Gives:** rings (permanent earnings and power), exclusive gear, and a fresh world layout.
 
+### Worlds
+
+Inductions also open other worlds, chosen under Modes, then Places:
+
+| Inductions | Opens                                                                         |
+| ---------- | ----------------------------------------------------------------------------- |
+| 1          | The Hall of Fame Grounds, The Immortal bat and a plaque to customize          |
+| 3          | Parallel Earth: five familiar places gone differently                         |
+| 5          | The Multiverse: five stranger ones on top                                     |
+| 10         | Beyond Reality: everything after the clouds is replaced                       |
+| 25         | The Infinite Yard: a new route on every hit, with rules that start to combine |
+
+The feet are the same in all of them. Places, objects and one rule for each place are in
+`src/config/places.ts`, tiers and rewards in `src/config/hall.ts`.
+
 ## Status
 
 The expansion plan, balance results, known issues and the phone checklist live in

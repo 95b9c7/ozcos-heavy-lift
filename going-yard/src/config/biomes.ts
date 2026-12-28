@@ -1,3 +1,4 @@
+import type { RuleId } from "./places";
 import type { ObjectId, SurfaceId } from "./objects";
 
 /** [prop, average per side per chunk, nearest z, farthest z, min scale, max scale] */
@@ -33,7 +34,25 @@ export interface Biome {
   air: Partial<Record<ObjectId, number>>;
   /** Tint for boulders. */
   rock: number;
-  ambientFx: "pollen" | "leaves" | "snow" | "dust" | "spray" | "neon" | "mist" | "stars";
+  ambientFx:
+    | "pollen"
+    | "leaves"
+    | "snow"
+    | "dust"
+    | "spray"
+    | "neon"
+    | "mist"
+    | "stars"
+    | "embers"
+    | "sparks"
+    | "bubbles"
+    | "golden"
+    | "gravity"
+    | "portal";
+  /** What is different about how the ball flies here. Earth has none. */
+  rule?: RuleId;
+  /** A second rule, borrowed from another place. Only in the Infinite Yard. */
+  twist?: RuleId;
   blurb: string;
 }
 

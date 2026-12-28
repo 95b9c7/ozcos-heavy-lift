@@ -1962,3 +1962,155 @@ svg.path .rival-end {
     width: 78px;
   }
 }
+/* Other worlds */
+.place i {
+  display: inline-block;
+  margin: 6px 3px 0;
+  padding: 2px 10px 3px;
+  border-radius: 9px;
+  background: var(--ev);
+  border: 2px solid #fff;
+  font-weight: 700;
+  font-style: normal;
+  font-size: 14px;
+  line-height: 1.2;
+}
+.world {
+  display: grid;
+  grid-template-columns: 50px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  background: var(--paper);
+  border: 3px solid var(--ink);
+  border-radius: 15px;
+  padding: 9px;
+}
+.world.on {
+  background: #ffe9a8;
+}
+.world .orb {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: var(--c);
+  color: #fff;
+  border: 3px solid var(--ink);
+  font-size: 25px;
+}
+.world.shut .orb {
+  background: #8b8577;
+}
+.world h3 {
+  font: 400 18px/1.05 var(--display);
+}
+.world p {
+  font-size: 15px;
+  line-height: 1.2;
+  margin-top: 3px;
+}
+.world p .ic {
+  display: inline-block;
+  vertical-align: -3px;
+}
+.postcards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.postcards i {
+  font-weight: 700;
+  font-style: normal;
+  font-size: 13px;
+  line-height: 1.2;
+  padding: 2px 6px;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--c) 45%, #fff);
+}
+.postcards .blank {
+  background: none;
+  border-style: dashed;
+  opacity: 0.65;
+  min-width: 26px;
+  text-align: center;
+}
+.plaque {
+  background:
+    radial-gradient(circle at 50% 0, #3a3560, var(--ink) 75%) padding-box,
+    linear-gradient(135deg, var(--a), var(--b), var(--a)) border-box;
+  border: 6px solid transparent;
+  color: var(--t);
+}
+.plaque small {
+  font: 400 17px/1 var(--display);
+  margin-top: 5px;
+}
+.purse.rings {
+  color: var(--metal, var(--gold));
+}
+.engrave {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.engrave button {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  border: 3px solid var(--ink);
+  background: linear-gradient(135deg, var(--a), var(--b));
+  color: var(--ink);
+  font-size: 20px;
+}
+.engrave.marks {
+  gap: 3px;
+}
+.engrave.marks button {
+  width: 40px;
+  background: var(--paper);
+}
+.engrave button[aria-pressed="true"] {
+  outline: 4px solid var(--gold);
+  box-shadow: 0 0 0 2px var(--ink);
+}
+.engrave button:disabled {
+  filter: grayscale(0.7);
+  opacity: 0.6;
+}
+.tiers {
+  display: grid;
+  gap: 8px;
+}
+.tiers li {
+  display: grid;
+  grid-template-columns: 42px 1fr;
+  gap: 10px;
+  align-items: center;
+}
+.tiers li > b {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 3px solid var(--ink);
+  background: var(--paper);
+  font: 400 19px/1 var(--display);
+}
+.tiers .done > b {
+  background: var(--green);
+  color: #fff;
+}
+.tiers h4 {
+  font: 400 18px/1.05 var(--display);
+}
+.tiers p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.2;
+}

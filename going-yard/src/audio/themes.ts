@@ -171,10 +171,14 @@ export interface Place {
   style?: Partial<Style>;
 }
 export const PLACES: Record<PlaceId, Place> = {
-  neighborhood: { name: "Neighborhood", biomes: ["field", "park", "suburbs"], cosmos: 0 },
+  neighborhood: {
+    name: "Neighborhood",
+    biomes: ["field", "park", "suburbs", "diamond"],
+    cosmos: 0,
+  },
   city: {
     name: "Downtown and highway",
-    biomes: ["commercial", "downtown", "highway"],
+    biomes: ["commercial", "downtown", "highway", "frostown", "clockwork"],
     cosmos: 0,
     scale: { drums: 1.08, perc: 1.35, bass: 1.05, pads: 0.7 },
     add: { perc: 0.12 },
@@ -182,7 +186,7 @@ export const PLACES: Record<PlaceId, Place> = {
   },
   wild: {
     name: "Forest and mountains",
-    biomes: ["forest", "mountains"],
+    biomes: ["forest", "mountains", "inverted", "volcanic"],
     cosmos: 0.06,
     scale: { drums: 0.82, perc: 1.25, pluck: 1.35, arp: 0.7 },
     add: { pluck: 0.15, pads: 0.12 },
@@ -191,7 +195,7 @@ export const PLACES: Record<PlaceId, Place> = {
   },
   open: {
     name: "Desert and ocean",
-    biomes: ["desert", "ocean"],
+    biomes: ["desert", "ocean", "abandoned", "endless"],
     cosmos: 0.16,
     scale: { drums: 0.75, bass: 0.9, pluck: 0.8 },
     add: { pads: 0.25, bell: 0.15 },
@@ -201,7 +205,7 @@ export const PLACES: Record<PlaceId, Place> = {
   },
   neon: {
     name: "Neo Metropolis",
-    biomes: ["future"],
+    biomes: ["future", "neonhood", "skycity"],
     cosmos: 0.12,
     scale: { keys: 0.75, arp: 1.5 },
     add: { pulse: 0.4, arp: 0.2 },
@@ -211,21 +215,21 @@ export const PLACES: Record<PlaceId, Place> = {
   },
   clouds: {
     name: "Above the Clouds",
-    biomes: ["atmosphere"],
+    biomes: ["atmosphere", "islands", "celestial"],
     cosmos: 0.5,
     scale: { drums: 0.7 },
     add: { pads: 0.08 },
     style: { bass: "easy", drums: "light" },
   },
-  orbit: { name: "Outer Space", biomes: ["space"], cosmos: 0.72 },
+  orbit: { name: "Outer Space", biomes: ["space", "dyson", "horizon"], cosmos: 0.72 },
   gloop: {
     name: "Moon and Planet Gloop",
-    biomes: ["moon", "alien"],
+    biomes: ["moon", "alien", "crystal", "cosmicsea"],
     cosmos: 0.85,
     scale: { arp: 1.15 },
     add: { pluck: 0.4, bell: 0.2, pulse: 0.15 },
   },
-  interstellar: { name: "Interstellar", biomes: ["interstellar"], cosmos: 1 },
+  interstellar: { name: "Interstellar", biomes: ["interstellar", "fractured"], cosmos: 1 },
 };
 export const placeOf = (biome: string): PlaceId =>
   (Object.keys(PLACES) as PlaceId[]).find((p) => PLACES[p].biomes.includes(biome)) ??

@@ -27,18 +27,22 @@ const cc = new THREE.Color();
 const mixColor = (out: THREE.Color, a: number, b: number, t: number) =>
   out.set(a).lerp(cb.set(b), t);
 
+/** How high the tide is, from -1 to 1, where there is one. */
+export const uSwell = { value: 0 };
+
 function makeGroundMaterial(): THREE.MeshLambertMaterial {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   m.onBeforeCompile = (s) => {
     s.uniforms.uTime = uTime;
+    s.uniforms.uSwell = uSwell;
     s.vertexShader = s.vertexShader
       .replace(
         "#include <common>",
-        "#include <common>\nattribute vec4 road;\nattribute vec4 fx;\nvarying vec4 vRoad;\nvarying vec4 vFx;\nvarying vec2 vL;\nvarying vec2 vW;",
+        "#include <common>\nuniform float uSwell;\nattribute vec4 road;\nattribute vec4 fx;\nvarying vec4 vRoad;\nvarying vec4 vFx;\nvarying vec2 vL;\nvarying vec2 vW;",
       )
       .replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\nvRoad = road; vFx = fx; vL = position.xz; vW = vec2( position.x + mod( modelMatrix[3].x, 1536.0 ), position.z );",
+        "#include <begin_vertex>\nvRoad = road; vFx = fx; transformed.y += ( uSwell - 1.0 ) * fx.w; vL = position.xz; vW = vec2( position.x + mod( modelMatrix[3].x, 1536.0 ), position.z );",
       );
     s.fragmentShader = s.fragmentShader
       .replace(
@@ -83,7 +87,7 @@ function makeGroundMaterial(): THREE.MeshLambertMaterial {
         float grid = ( 1.0 - smoothstep( 0.0, 0.012 + px / 12.0, g.y ) ) + ( 1.0 - smoothstep( 0.0, 0.012 + px2 / 12.0, g.x ) );
         float pulse = 0.55 + 0.45 * sin( vL.x * 0.2618 - uTime * 3.0 );
         totalEmissiveRadiance += mix( vec3( 0.75, 0.3, 1.0 ), vec3( 0.2, 0.9, 1.0 ), pulse ) * grid * pulse * vFx.y * ( 1.0 - walk ) * 0.8 * ( 1.0 - smoothstep( 40.0, 160.0, az ) );
-        totalEmissiveRadiance += diffuseColor.rgb * smoothstep( 0.93, 1.0, h21( floor( vL * 1.6 ) ) ) * vFx.w * near;`,
+        totalEmissiveRadiance += diffuseColor.rgb * smoothstep( 0.93, 1.0, h21( floor( vL * 1.6 ) ) ) * vFx.y * 0.9 * near;`,
       );
   };
   return m;
@@ -172,6 +176,29 @@ const PLANETS: PlanetSpec[] = [
     c: 0xffffff,
     bands: 0,
     biomes: { alien: [1, 0.2, -0.3, 40] },
+  },
+  // The hole itself: nothing at all, with everything else going round it.
+  {
+    a: 0x000000,
+    b: 0x000000,
+    c: 0x000000,
+    bands: 1,
+    ring: 0xffb060,
+    biomes: { horizon: [1, 0.36, -0.1, 170] },
+  },
+  {
+    a: 0x2ad0d8,
+    b: 0x6a5af0,
+    c: 0xd8fff8,
+    bands: 1,
+    biomes: { cosmicsea: [1, 0.36, 0.2, 110] },
+  },
+  {
+    a: 0xff6a8a,
+    b: 0x7a2fb0,
+    c: 0xffe0a0,
+    bands: 0,
+    biomes: { fractured: [1, 0.34, -0.2, 130] },
   },
   {
     a: 0x7a3fd8,
@@ -493,7 +520,13 @@ export class World {
         const tint = 0.93 + noise2(x * 0.045 + 3, z * 0.045 + 11) * 0.14;
         at.color.setXYZ(v, ca.r * tint, ca.g * tint, ca.b * tint);
         at.road.setXYZW(v, rr, rg, rbl, road);
-        at.fx.setXYZW(v, f("water"), f("glow"), f("stripes") * (az < 200 ? 1 : 0), f("glow") * 0.9);
+        at.fx.setXYZW(
+          v,
+          f("water"),
+          f("glow"),
+          f("stripes") * (az < 200 ? 1 : 0),
+          lerp(waves(a), waves(b), t),
+        );
         v++;
       }
     }
@@ -599,7 +632,7 @@ export class World {
       const first = BIOME_START[i] + Math.min(b.len, 1100) * 0.55;
       const n = l.every ? Math.max(0, Math.floor((x0 - first) / l.every) + 1) : 0;
       const x = first + n * l.every;
-      if (x < x0 || x >= x0 + CHUNK) return;
+      if (x < x0 || x >= x0 + CHUNK || (i + 1 < ROUTE.length && x >= BIOME_START[i + 1])) return;
       here = true;
       const y = l.z === 0 ? groundY(x, 0) : groundY(x, l.z);
       put(b.landmark, x, y, l.z, 0, 1, 0xffffff);
@@ -612,8 +645,10 @@ export class World {
     return this.land(biomeIndexAt(x));
   }
 }
+/** Only one sea rises and falls. */
+const waves = (b: Biome) => (b.rule === "swell" ? 1 : 0);
 const roadColor = (b: Biome) =>
-  b.id === "future" ? 0x15163a : b.id === "highway" ? 0x565a63 : 0x4d525e;
+  b.id === "future" || b.id === "neonhood" ? 0x15163a : b.id === "highway" ? 0x565a63 : 0x4d525e;
 const BIG = new Set([
   "houseA",
   "houseB",
@@ -638,6 +673,12 @@ const BIG = new Set([
   "moonBase",
   "hive",
   "crater",
+  "neonHouse",
+  "frozenTower",
+  "ruinTower",
+  "gearTower",
+  "marbleTemple",
+  "lavaCone",
 ]);
 const FACING = new Set([
   "lamp",
@@ -648,5 +689,9 @@ const FACING = new Set([
   "neonLamp",
   "eyeStalk",
   "windTurbine",
+  "cabinet",
+  "bigGear",
+  "branchSpan",
+  "solarPanel",
 ]);
 export const clampAltitude = (y: number) => clamp(y, 0, 400);
