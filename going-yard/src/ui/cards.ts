@@ -8,8 +8,17 @@ import {
   type StatKey,
   rankOf,
 } from "../config/equipment";
+import { EVOLVE, baseId } from "../config/evolve";
 import { abbreviate as num } from "../core/format";
-import { type GearItem, type Mods, itemMods, modValue, resolve } from "../sim/gear";
+import {
+  type GearItem,
+  type Mods,
+  formOf,
+  itemMods,
+  modValue,
+  resolve,
+  shapeOf,
+} from "../sim/gear";
 import type { SaveData } from "../state/save";
 import { icon } from "./icons";
 
@@ -55,9 +64,9 @@ const flag = (g: GearItem, s: SaveData) =>
 
 /** A small card for grids. */
 export function mini(s: SaveData, g: GearItem, extra = ""): string {
-  const c = CARD[g.card];
+  const c = shapeOf(g);
   const worn = Object.values(s.equipped).includes(g.id);
-  return `<button class="mini r-${c.rarity}" data-a="inspect" data-v="${g.id}" aria-label="${c.name}, ${RARITY[c.rarity].name} ${SLOT[c.slot].one}${g.level ? `, level ${g.level}` : ""}${worn ? ", equipped" : ""}${g.fresh ? ", new" : ""}">
+  return `<button class="mini r-${c.rarity} ${formOf(g) ? `form${formOf(g)}` : ""}" data-a="inspect" data-v="${g.id}" aria-label="${c.name}, ${RARITY[c.rarity].name} ${SLOT[c.slot].one}${g.level ? `, level ${g.level}` : ""}${worn ? ", equipped" : ""}${g.fresh ? ", new" : ""}">
     <span class="thumb" data-thumb="${c.id}"></span><span class="mini-name">${c.name}</span>
     ${g.level ? `<i class="lv">+${g.level}</i>` : ""}${flag(g, s)}${extra}</button>`;
 }
@@ -65,10 +74,14 @@ export function mini(s: SaveData, g: GearItem, extra = ""): string {
 /** The full trading card. Without a copy it shows the card's fixed facts only. */
 export function bigCard(c: CardDef, g?: GearItem, hidden = false): string {
   const own = g ? itemMods(g) : c.mods;
-  const no = CARDS.indexOf(c) + 1;
-  const u = c.unique && UNIQUES[c.unique];
+  const no = CARDS.findIndex((x) => x.id === baseId(c.id)) + 1;
+  const form = g ? formOf(g) : 0;
+  const u = c.unique && {
+    name: UNIQUES[c.unique].name,
+    text: form ? EVOLVE[c.unique].texts[form - 1] : UNIQUES[c.unique].text,
+  };
   const set = c.set && SET[c.set];
-  return `<article class="card r-${c.rarity} ${hidden ? "unseen" : ""}"><div class="card-in">
+  return `<article class="card r-${c.rarity} ${form ? `form${form}` : ""} ${hidden ? "unseen" : ""}"><div class="card-in">
     <header><b>${hidden ? "Not found yet" : c.name}</b>${g?.level ? `<i>+${g.level}</i>` : ""}</header>
     <div class="art"><span class="thumb" data-thumb="${c.id}"></span>${rankOf(c.rarity) > 3 ? `<span class="foil"></span>` : ""}</div>
     <div class="ribbon"><span>${RARITY[c.rarity].name}</span><span>${SLOT[c.slot].one}</span></div>

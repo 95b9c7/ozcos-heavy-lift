@@ -62,6 +62,11 @@ export function mountDebug(game: Game): void {
     <p><b>Worlds</b> <select data-s="world">${WORLDS.map((w) => `<option value="${w.id}">${w.name}</option>`).join("")}</select><button data-l="world">Go</button><button data-l="yard">+25 deep</button><button data-l="route">Next route</button></p>
     <p><button data-l="migrate">Test migrations</button><button data-l="perf">Performance</button><button data-l="tips">Reset tips</button></p>
     <p><button data-l="music">Music lab</button></p>
+    <p><b>Evolution</b> <select data-s="evo">${CARDS.filter((c) => c.unique)
+      .map((c) => `<option value="${c.id}">${c.name}</option>`)
+      .join(
+        "",
+      )}</select><button data-l="ready1">Give, ready to evolve</button><button data-l="evolved">Give and wear, fully evolved</button></p>
     <p><b>Events</b> <select data-s="event"><option value="">Real schedule</option>${EVENTS.map((e) => `<option value="${e.id}">${e.name}</option>`).join("")}</select><button data-l="event">Force</button><button data-l="events">Next 40 hits</button><button data-l="noghost">Forget ghost</button></p>
     <p><b>Modes</b> <input data-s="day" type="number" value="1" title="days from today"><button data-l="daily">Play that day</button><button data-l="days">List 14 dailies</button><button data-l="nodaily">Forget dailies</button><button data-l="score">+ score</button></p><pre data-o></pre></div>`;
   document.body.append(el);
@@ -83,6 +88,18 @@ export function mountDebug(game: Game): void {
     p.data.allTimeFt = Math.max(p.data.allTimeFt, PACK[CARD[id].from].unlockFt);
     return loot.craft(p.data, id) ?? "";
   };
+  /** A copy with everything its next form asks for. */
+  const ripe = (card: string, id = give(card)): string => {
+    give(card);
+    const g = loot.find(p.data, id)!;
+    g.level = 5;
+    g.feat = 1e4;
+    p.data.xp = Math.max(p.data.xp, RANKS[6].xp);
+    p.data.rankSeen = Math.max(p.data.rankSeen, 7);
+    p.data.inductions = Math.max(p.data.inductions, 3);
+    p.data.loot.tokens += 2000;
+    return id;
+  };
   const tools: Record<string, () => string | void> = {
     world: () => {
       p.data.inductions = Math.max(p.data.inductions, WORLD[pick("world") as WorldId].inductions);
@@ -95,6 +112,15 @@ export function mountDebug(game: Game): void {
       return r
         .map((b) => `${b.name}: ${[b.rule, b.twist].filter(Boolean).join(" + ") || "no rule"}`)
         .join("\n");
+    },
+    ready1: () => {
+      const id = ripe(pick("evo"));
+      return `${loot.find(p.data, id)!.card} is in the locker and has all it needs`;
+    },
+    evolved: () => {
+      const id = ripe(pick("evo"));
+      while (loot.evolve(p.data, id)) ripe(pick("evo"), id);
+      p.change((s) => loot.wear(s, id));
     },
     xp: () => void p.change((s) => (s.xp += Number(pick("xp")))),
     rank: () => {

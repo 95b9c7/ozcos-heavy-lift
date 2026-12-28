@@ -8,7 +8,7 @@ and what has and has not been tested. Update it in the same commit as the work.
 | 1. Refinement    | Audit, economy, sets, performance, responsiveness, builds, quality of life | Done      |
 | 2. Replayability | Daily, Derby, Target, Trick Shot, Survival, Sandbox, world events, ghosts  | Done      |
 | 3. Career        | XP, ranks, rewards, four skill trees, stadiums, lifetime statistics        | Done      |
-| 4. Endgame       | Hall of Fame rewards, exclusive places, evolution, Infinite Yard           | Half done |
+| 4. Endgame       | Hall of Fame rewards, exclusive places, evolution, Infinite Yard           | Done      |
 | 5. Polish        | Visual and audio pass, accessibility, optimization, regression, deployment | Pending   |
 
 ## Audit
@@ -278,7 +278,23 @@ and three for about one expert run in three.
 - [x] Hall of Fame tiers at 1, 3, 5, 10 and 25 inductions
 - [x] Fifteen new places in three worlds, and the Infinite Yard
 - [x] Advanced interactions: 23 new objects and 15 place rules
-- [ ] Equipment evolution
+- [x] Equipment evolution: 11 cards, two later forms each
+
+### Evolution
+
+- Only cards with an ability evolve, so each form changes a rule and not only a number. The copy keeps
+  its id, level and rolls, and old saves need no migration: the new fields are optional.
+- Costs reuse what exists: level, spare copies, tokens, career rank, inductions, and one mission per
+  card counted in Classic hits. Copies can be crafted, so luck is never required.
+- Forms are a trade. They keep 86% and 72% of the slot's fixed bonus, so the plain form stays useful.
+- Specialized gear for the Infinite Yard: each piece worn in its last form starts a hit there with one
+  more Power Bounce, up to two.
+- Evolved cards can't be dismantled or merged away.
+- `npx tsx tools/evolution.ts 80 <middle|late|space> [abilities]`, same swings, against the plain form:
+  late in a career and in space, ground is x0.98 to x1.05 for the first form and x0.99 to x1.11 for
+  the last. Coins are x0.9 to x1.3 and x0.9 to x1.7. With 80 hits a cell, coins are noisy. The
+  strongest last forms are Solar Windbreaker, and Universal Slugger in space. An early version of
+  Universal Slugger reached x1.24 ground and was cut back.
 
 ### Worlds
 

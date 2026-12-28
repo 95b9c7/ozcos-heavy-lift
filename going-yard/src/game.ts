@@ -972,6 +972,34 @@ export class Game {
           { n: 40, color: [u.color, 0xffffff], speed: 13, size: 0.32, life: 0.8, gravity: 0 },
           f.vx,
         );
+        const form = this.progress.stats.forms[e.id] ?? 0;
+        if (form && !this.run) {
+          // Evolved abilities leave a second colour behind, and a third for the last form.
+          const glow = GEAR[outfit(this.progress.data).bat].look.accent;
+          fx.shockwave(
+            f.x + f.vx * 0.12,
+            f.y,
+            f.z,
+            7 + form * 4,
+            form > 1 ? 0xb06aff : glow,
+            false,
+            0.7,
+          );
+          fx.burst(
+            f.x,
+            f.y,
+            f.z,
+            {
+              n: 16 * form,
+              color: [u.color, form > 1 ? 0xb06aff : 0xffffff],
+              speed: 19,
+              size: 0.26,
+              life: 0.9,
+              gravity: 0,
+            },
+            f.vx,
+          );
+        }
         if (e.id !== "rubber") rig.shake(0.25);
         this.buzz(25);
         break;

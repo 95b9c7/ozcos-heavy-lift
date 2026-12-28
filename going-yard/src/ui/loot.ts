@@ -24,9 +24,20 @@ import {
   pageDone,
   pagesDone,
 } from "../config/packs";
+import { EVOLVE, FORM, TOP_FORM, formId } from "../config/evolve";
 import { abbreviate as num, feet } from "../core/format";
 import type { Game } from "../game";
-import { type GearItem, itemMods, modValue, outfit, rating, wornGear } from "../sim/gear";
+import {
+  type GearItem,
+  itemMods,
+  modValue,
+  outfit,
+  formOf,
+  modsInUse,
+  rating,
+  shapeOf,
+  wornGear,
+} from "../sim/gear";
 import * as loot from "../state/loot";
 import type { SaveData } from "../state/save";
 import { drawLook, packArt } from "./art";
@@ -272,6 +283,25 @@ export class LootUI {
           () => audio.achievement(),
         );
         break;
+      case "evolve": {
+        const done = this.change((d) => loot.evolve(d, v));
+        if (done) {
+          this.sheetEl.scrollTop = 0;
+          this.hooks.toast(`${shapeOf(loot.find(s, v)!).name}!`);
+          this.sheetEl.classList.remove("evolved");
+          void this.sheetEl.offsetWidth;
+          this.sheetEl.classList.add("evolved");
+          this.game.buzz([20, 40, 80]);
+        }
+        ok(done, () => audio.induct());
+        break;
+      }
+      case "form":
+        ok(
+          this.change((d) => loot.setForm(d, this.sheet, Number(v))),
+          () => audio.flip(2),
+        );
+        break;
       case "merge":
         ok(
           this.change((d) => loot.merge(d, v)),
@@ -446,6 +476,7 @@ export class LootUI {
       if (!q) return true;
       const words = [
         c.name,
+        shapeOf(g).name,
         RARITY[c.rarity].name,
         SLOT[c.slot].one,
         c.set ? SET[c.set].name : "",
@@ -604,7 +635,7 @@ export class LootUI {
 
   private copySheet(g: GearItem): string {
     const s = this.save;
-    const c = CARD[g.card];
+    const c = shapeOf(g);
     const worn = loot.isWorn(s, g);
     const now = wornMods(s, c.slot);
     const diff = worn || c.cosmetic ? "" : compare(now.mods, itemMods(g));
@@ -621,13 +652,17 @@ export class LootUI {
     const m = g.mods[this.mod];
     const tune = c.cosmetic
       ? ""
-      : `<section class="work"><h3>Modifiers</h3><p>The bar shows how good each roll is. Pick one to change it.</p><ul class="mods">${g.mods.map((_, i) => modRow(g, i, i === this.mod)).join("")}</ul>
+      : `<section class="work"><h3>Modifiers</h3><p>The bar shows how good each roll is. Pick one to change it.</p><ul class="mods">${modsInUse(
+          g,
+        )
+          .map((_, i) => modRow(g, i, i === this.mod))
+          .join("")}</ul>
         <div class="two">${act("polish", "spark", "Polish", loot.tuneCost(g), !m || m[1] > 0.99)}${act("reroll", "dice", "Reroll", loot.tuneCost(g))}</div><p>Polish moves the roll halfway to perfect. Reroll swaps it for a different random modifier.</p></section>
         <section class="work"><h3>Level ${g.level} of ${MAX_LEVEL}</h3><p>Each level strengthens every stat on the card by 4%.</p><div class="two">${act("level", "up", g.level >= MAX_LEVEL ? "Top level" : "Level up", g.level >= MAX_LEVEL ? 0 : loot.levelCost(g), !loot.canLevel(g))}
         <button class="price" data-a="merge" data-v="${g.id}" ${fuel && loot.canLevel(g) ? "" : "disabled"}>${icon("merge")}Merge<small>${fuel ? `${fuel} spare ${fuel === 1 ? "copy" : "copies"}` : "No spare copies"}</small></button></div><p>Merging uses up one spare copy of this card for a free level, and keeps the better roll of any modifier they share.</p></section>`;
     const big = rankOf(c.rarity) >= 4;
     const bin = safe
-      ? `<p class="need">${worn ? "Equipped cards" : g.fav ? "Favorite cards" : g.lock ? "Locked cards" : `Cards in a saved build (${esc(used!.name)})`} can't be dismantled</p>`
+      ? `<p class="need">${worn ? "Equipped cards" : g.fav ? "Favorite cards" : g.lock ? "Locked cards" : g.stage ? "Evolved cards" : `Cards in a saved build (${esc(used!.name)})`} can't be dismantled</p>`
       : guarded
         ? `<p class="need">${icon("lock")} Protected. To dismantle it, change "Always protect" at the bottom of your locker.</p>`
         : this.sure === g.id
@@ -636,7 +671,33 @@ export class LootUI {
     return `${bigCard(c, g)}
       <div class="two">${worn ? `<button class="big alt small" data-a="take-off" data-v="${g.id}">Take off</button>` : `<button class="big small" data-a="wear" data-v="${g.id}">Equip</button>`}<div class="toggles">${toggle("fav", "star", "Favorite", "Favorite")}${toggle("lock", "lock", "Locked", "Lock")}</div></div>
       ${worn || c.cosmetic ? "" : `<section class="work"><h3>Against your ${now.def.name}</h3>${diff ? `<ul class="diff">${diff}</ul>` : "<p>No difference in stats.</p>"}</section>`}
-      ${this.setBox(c)}${tune}<section class="work end">${bin}</section>`;
+      ${this.setBox(c)}${tune}${this.evolution(g)}<section class="work end">${bin}</section>`;
+  }
+  /** The way to the next form, and the forms already reached. */
+  private evolution(g: GearItem): string {
+    const { unique } = CARD[g.card];
+    if (!unique) return "";
+    const e = EVOLVE[unique];
+    const stage = g.stage ?? 0;
+    const needs = loot.evolveNeeds(this.save, g);
+    const names = [CARD[g.card].name, ...e.names];
+    const forms = stage
+      ? `<div class="forms" role="group" aria-label="Form">${names
+          .slice(0, stage + 1)
+          .map(
+            (n, i) =>
+              `<button data-a="form" data-v="${i}" aria-pressed="${formOf(g) === i}"><span class="thumb" data-thumb="${formId(g.card, i)}"></span>${n}</button>`,
+          )
+          .join(
+            "",
+          )}</div><p>Wear any form you've reached. Later ones trade fixed stats for a stronger ability and another modifier.${stage === TOP_FORM ? " In the Infinite Yard, each piece worn in its last form also starts you with an extra Power Bounce, up to two." : ""}</p>`
+      : "";
+    if (!needs) return `<section class="work evolve"><h3>Fully evolved</h3>${forms}</section>`;
+    const ready = needs.every((n) => n.have >= n.goal);
+    const drop = Math.round((1 - FORM.base[stage + 1] / FORM.base[stage]) * 100);
+    return `<section class="work evolve"><h3>Evolution</h3>${forms}<div class="next"><span class="thumb" data-thumb="${formId(g.card, stage + 1)}"></span><div><b>${names[stage + 1]}</b><p>${e.texts[stage]}</p><p>One more modifier. ${drop}% less of its fixed stats.</p></div></div>
+      <ul class="needs">${needs.map((n) => `<li class="${n.have >= n.goal ? "done" : ""}">${icon(n.have >= n.goal ? "check" : "lock")}<span>${n.text}</span><b>${num(Math.min(n.have, n.goal))}/${num(n.goal)}</b></li>`).join("")}</ul>
+      <button class="big small" data-a="evolve" data-v="${g.id}" ${ready ? "" : "disabled"}>Evolve</button><p>Its level and modifiers stay. The spare copy is used up, and more can be crafted from the binder.</p></section>`;
   }
   private setBox(c: CardDef): string {
     if (!c.set) return "";

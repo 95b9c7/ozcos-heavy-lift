@@ -1,3 +1,4 @@
+import { TOP_FORM, YARD_CHARGES } from "../config/evolve";
 import { PRESTIGE, SOFT, ringWeight, soften } from "../config/balance";
 import type { UniqueId } from "../config/cards";
 import { SK, type SkillId } from "../config/skills";
@@ -39,12 +40,14 @@ export interface PlayerStats {
   farGravity: number;
   /** Special abilities of worn legendary and mythic gear. */
   uniques: ReadonlySet<UniqueId>;
+  /** Evolved forms of those abilities, where they have any. */
+  forms: Readonly<Partial<Record<UniqueId, number>>>;
   /** Skills learned. */
   skills: ReadonlySet<SkillId>;
 }
 
 export type Loadout = Pick<SaveData, "upgrades" | "equipped" | "rings" | "loot"> &
-  Partial<Pick<SaveData, "skills" | "streak">>;
+  Partial<Pick<SaveData, "skills" | "streak" | "world">>;
 
 export function computeStats(save: Loadout): PlayerStats {
   const up = (id: UpgradeId) => UPGRADE[id].value(save.upgrades[id] ?? 0);
@@ -85,10 +88,15 @@ export function computeStats(save: Loadout): PlayerStats {
     tough: Math.min(0.9, gear("tough")),
     env: gear("env"),
     pickups: 1 + worn.pickups,
-    charges: worn.charges,
+    charges:
+      worn.charges +
+      (save.world === "infinite"
+        ? Math.min(YARD_CHARGES, Object.values(worn.forms).filter((n) => n === TOP_FORM).length)
+        : 0),
     gravity: 1 - worn.gravity,
     farGravity: 1 - worn.farGravity,
     uniques: worn.uniques,
+    forms: worn.forms,
     skills,
   };
 }

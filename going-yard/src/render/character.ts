@@ -285,6 +285,21 @@ export function makeBat(look: Look): THREE.Group {
     r.rotation.set(Math.PI / 2 + 0.5, 0.2, 0);
     g.add(r);
   }
+  // Evolved bats carry their own small orbit.
+  for (let i = 0; i < (look.tier ?? 0); i++) {
+    const r = new THREE.Mesh(new THREE.TorusGeometry(0.1 + i * 0.03, 0.009, 6, 26), accent);
+    r.position.y = 0.86 - i * 0.24;
+    r.rotation.set(Math.PI / 2 + (i ? -0.4 : 0.4), 0.2, 0);
+    g.add(r);
+    for (let k = 0; k < 3 + i; k++)
+      stud(
+        new THREE.OctahedronGeometry(0.02),
+        r.position.y + Math.sin((k / (3 + i)) * Math.PI * 2) * 0.05,
+        (k / (3 + i)) * Math.PI * 2,
+        0.1 + i * 0.03,
+        k % 2 ? accent : toon(0xffffff, look.accent),
+      );
+  }
   if (look.kind === "plasma") for (let i = 0; i < 4; i++) band(0.58 + i * 0.09, 0.022, 0.054);
   if (look.kind === "rings")
     for (let i = 0; i < 3; i++) {
@@ -293,6 +308,25 @@ export function makeBat(look: Look): THREE.Group {
       r.rotation.set(Math.PI / 2 + 0.3, 0.2 * i, 0);
       g.add(r);
     }
+  return g;
+}
+
+/** What marks worn gear as evolved: a ring of light, with stones on it in the last form. */
+function gemRing(l: Look, r: number, y: number): THREE.Group {
+  const g = new THREE.Group();
+  const light = toon(l.accent, l.accent);
+  const band = new THREE.Mesh(new THREE.TorusGeometry(r, r * 0.06, 6, 28), light);
+  band.rotation.x = Math.PI / 2;
+  g.add(band);
+  if (l.tier === 2)
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(r * 0.17), light);
+      gem.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+      g.add(gem);
+    }
+  g.position.y = y;
+  g.rotation.x = 0.12;
   return g;
 }
 
@@ -556,6 +590,13 @@ export class Character {
       bat.position.y = -0.1;
       this.batPivot.add(bat);
     }
+    for (const part of this.gems) part.removeFromParent();
+    this.gems.length = 0;
+    this.gemsOn(this.arms.r.hand, look("gloves"), 0.105);
+    this.gemsOn(this.arms.l.hand, look("gloves"), 0.105);
+    this.gemsOn(this.legs.r.shoe, look("cleats"), 0.135, 0.09);
+    this.gemsOn(this.legs.l.shoe, look("cleats"), 0.135, 0.09);
+    this.gemsOn(this.torso, uni, 0.3, 0.16);
     this.extra.clear();
     if (this.cape) this.group.remove(this.cape);
     this.cape = null;
@@ -564,8 +605,17 @@ export class Character {
     if (this.withBat) {
       this.accessorize(look("accessory"));
       this.headgear(helm);
+      if (helm.tier) this.lid.add(gemRing(helm, 0.2, 0.44));
       this.flair(look("flair"));
     }
+  }
+
+  private readonly gems: THREE.Object3D[] = [];
+  private gemsOn(part: THREE.Object3D, l: Look, r: number, y = 0): void {
+    if (!l.tier) return;
+    const ring = gemRing(l, r, y);
+    part.add(ring);
+    this.gems.push(ring);
   }
 
   /** What sets each helmet apart, built on the shared shell. */

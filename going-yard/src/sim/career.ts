@@ -9,6 +9,7 @@ import {
   buyPack,
   claimRewards,
   levelCost,
+  evolve,
   levelUp,
   mergeable,
   merge,
@@ -192,6 +193,7 @@ function spendLoot(save: SaveData): void {
       save,
       extra.map((g) => g.id),
     );
+  for (const g of worn) while (evolve(save, g.id));
   for (const g of worn) while (levelCost(g) <= save.loot.tokens && levelUp(save, g.id));
 }
 

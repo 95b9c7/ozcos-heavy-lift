@@ -1,3 +1,4 @@
+import { EVOLVE } from "../config/evolve";
 import { ECONOMY as E, PRESTIGE, costAt } from "../config/balance";
 import { BIOMES } from "../config/biomes";
 import { type ItemDef, RARITY } from "../config/equipment";
@@ -64,7 +65,9 @@ export function payout(
     add("Rain Check", so() * SK.rainCheck.pay);
   if (f.stats.skills.has("journey"))
     add("Golden Journey", so() * Math.min(SK.journey.most, f.furthestBiome) * SK.journey.each);
-  if (f.stats.uniques.has("goldrush") && bestFt > 0 && ft > bestFt) add("Gold Rush", so() * 0.3);
+  const rush = f.stats.forms.goldrush ?? 0;
+  if (f.stats.uniques.has("goldrush") && bestFt > 0 && ft > bestFt * (rush === 2 ? 0.9 : 1))
+    add("Gold Rush", so() * EVOLVE.goldrush.power[rush]);
 
   const comboMultiplier = 1 + Math.min(E.comboCap, f.maxCombo) * E.comboStep;
   const subtotal = so();

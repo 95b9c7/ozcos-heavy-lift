@@ -1,3 +1,4 @@
+import { EVOLVE } from "../config/evolve";
 import { PHYSICS, TIMING } from "../config/balance";
 import { clamp, lerp } from "../core/math";
 import type { Rng } from "../core/rng";
@@ -131,7 +132,9 @@ export interface Launch {
 export function launchFor(quality: Quality, error: number, s: PlayerStats, rng: Rng): Launch {
   const q = QUALITY[quality];
   const eagle = s.uniques.has("hawkeye") && (quality === "perfect" || quality === "legendary");
-  const crit = rng.chance(Math.min(0.95, s.crit * q.crit * (eagle ? 2 : 1)));
+  const crit = rng.chance(
+    Math.min(0.95, s.crit * q.crit * (eagle ? EVOLVE.hawkeye.power[s.forms.hawkeye ?? 0] : 1)),
+  );
   const steady = s.skills.has("steady") && (quality === "early" || quality === "late");
   const power = quality === "good" && s.skills.has("solid") ? Math.max(q.power, SK.solid) : q.power;
   const raw = (steady ? SK.steady : q.angle) + clamp(rng.gauss(), -2, 2) * q.spread;

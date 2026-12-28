@@ -113,9 +113,14 @@ ten hits, inductions, packs caught in flight) or bought with coins. There is no 
   next pull.
 - **Spending:** `src/state/loot.ts` buys, opens, dismantles, levels, merges, polishes, rerolls and
   crafts. Every card can be crafted directly for a fixed token price once its tier is unlocked.
+- **Evolution:** the 11 legendary and mythic cards with an ability each have two later forms, in
+  `src/config/evolve.ts`. A form needs level 5, a spare copy (found or crafted), tokens, a career rank
+  and the card's own mission. The last one also needs three inductions. Each form makes the ability
+  stronger and adds a modifier, for less of the fixed bonus. Any form reached can be worn at any time.
 - **Ceilings:** pack stats taper towards `CAPS`, so no mix of cards breaks the physics.
 - **Tuning:** `npx tsx tools/simulate-loot.ts` compares measured odds with the tables and plays four
-  bot styles. `npx tsx tools/compare-builds.ts` compares the six sets. Golden
+  bot styles. `npx tsx tools/compare-builds.ts` compares the six sets, and
+  `npx tsx tools/evolution.ts 80 late` the evolved forms. Golden
   Glove earns the most everywhere, Cosmic flies furthest beyond the clouds and the others lead in
   between. A test holds Golden Glove to that.
 

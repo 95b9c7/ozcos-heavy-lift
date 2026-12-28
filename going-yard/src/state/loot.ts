@@ -12,6 +12,9 @@ import {
   TIERS,
   TOKENS,
 } from "../config/packs";
+import { EVOLVE, FORM, TOP_FORM } from "../config/evolve";
+import { RANKS, rankAt } from "../config/ranks";
+import type { Flight } from "../sim/flight";
 import { Rng, hash2 } from "../core/rng";
 import { payoutFor, tidy } from "../sim/economy";
 import { type GearItem, itemMods, rating, rollMods, rollModifier, rollPack } from "../sim/gear";
@@ -40,7 +43,7 @@ export const buildWith = (s: SaveData, g: GearItem): Build | undefined =>
   s.builds.find((b) => b.gear?.[cardOf(g).slot] === g.id);
 /** Never used up by merging or dismantling. */
 export const isSafe = (s: SaveData, g: GearItem): boolean =>
-  !!g.fav || !!g.lock || isWorn(s, g) || !!buildWith(s, g);
+  !!g.fav || !!g.lock || !!g.stage || isWorn(s, g) || !!buildWith(s, g);
 /** Too good to dismantle under the player's own locker rule. Merging copies is still fine. */
 export const isGuarded = (s: SaveData, g: GearItem): boolean =>
   s.loot.guard !== null && rankOf(cardOf(g).rarity) >= rankOf(s.loot.guard);
@@ -235,6 +238,68 @@ export function merge(s: SaveData, id: string): boolean {
   g.level = Math.min(MAX_LEVEL, Math.max(g.level, fuel.level) + 1);
   s.loot.items = s.loot.items.filter((i) => i !== fuel);
   return true;
+}
+export interface Need {
+  text: string;
+  have: number;
+  goal: number;
+}
+/** What the next form still needs. Null when there is none. */
+export function evolveNeeds(s: SaveData, g: GearItem): Need[] | null {
+  const c = cardOf(g);
+  const at = g.stage ?? 0;
+  if (!c.unique || at >= TOP_FORM) return null;
+  const e = EVOLVE[c.unique];
+  const list: Need[] = [
+    { text: e.mission.text, have: g.feat ?? 0, goal: e.mission.goal[at] },
+    { text: "Card level", have: g.level, goal: FORM.level[at] },
+    { text: "Spare copy to merge in", have: mergeable(s, g).length, goal: FORM.copies[at] },
+    {
+      text: `Career rank: ${RANKS[FORM.rank[at] - 1].name}`,
+      have: rankAt(s.xp) + 1,
+      goal: FORM.rank[at],
+    },
+    { text: "Clubhouse Tokens", have: s.loot.tokens, goal: FORM.tokens[c.rarity]![at] },
+  ];
+  if (FORM.inductions[at])
+    list.push({ text: "Hall of Fame inductions", have: s.inductions, goal: FORM.inductions[at] });
+  return list;
+}
+/** Turns a copy into its next form. The copy, its level and every roll stay as they are. */
+export function evolve(s: SaveData, id: string): boolean {
+  const g = find(s, id);
+  const needs = g && evolveNeeds(s, g);
+  if (!g || !needs || needs.some((n) => n.have < n.goal)) return false;
+  const c = cardOf(g);
+  const at = g.stage ?? 0;
+  const fuel = mergeable(s, g).slice(0, FORM.copies[at]);
+  if (!pay(s, FORM.tokens[c.rarity]![at])) return false;
+  s.loot.items = s.loot.items.filter((i) => !fuel.includes(i));
+  const rng = dice(s);
+  const key = rollModifier(
+    c,
+    rng,
+    g.mods.map((m) => m[0]),
+  );
+  // Never a dud: an evolved card's new modifier starts in the better half.
+  g.mods.push([key, Math.round((0.5 + rng.next() / 2) * 1000) / 1000]);
+  g.stage = g.form = at + 1;
+  return true;
+}
+/** Wears a form already reached. Free, and as often as you like. */
+export function setForm(s: SaveData, id: string, form: number): boolean {
+  const g = find(s, id);
+  if (!g || form < 0 || form > (g.stage ?? 0)) return false;
+  g.form = form;
+  return true;
+}
+/** Counts a finished Classic hit towards the missions of everything worn. */
+export function practise(s: SaveData, f: Flight, record: boolean): void {
+  for (const ref of Object.values(s.equipped)) {
+    const g = find(s, ref);
+    const u = g && cardOf(g).unique;
+    if (u) g.feat = (g.feat ?? 0) + EVOLVE[u].mission.of(f, record);
+  }
 }
 export const tuneCost = (g: GearItem): number => TOKENS[cardOf(g).rarity].tune;
 /** Swaps one modifier for a different one with a new roll. */

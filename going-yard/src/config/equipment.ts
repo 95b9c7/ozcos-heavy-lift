@@ -82,6 +82,8 @@ export interface Look {
   kind?: string;
   /** Extra colours for trails and hit effects. */
   colors?: number[];
+  /** Evolved gear: 1 or 2. Adds pieces that circle it. */
+  tier?: number;
 }
 export interface ItemDef {
   id: string;

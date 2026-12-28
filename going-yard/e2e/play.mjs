@@ -252,6 +252,67 @@ async function builds() {
   await ctx.close();
 }
 
+/** Evolves a card, wears an earlier form, and finds both again after a reload. */
+async function evolve() {
+  const { ctx, page, errors } = await open(320, 568);
+  const tap = (sel) => page.locator(sel).first().dispatchEvent("click");
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("going-yard/save")));
+  const mods = ["power", "aero", "crit", "bounce"].map((k) => [k, 0.7]);
+  await load(page, {
+    ...veteran,
+    version: 5,
+    xp: 9000,
+    rankSeen: 9,
+    tutorial: 9,
+    equipped: { bat: "g1" },
+    loot: {
+      tokens: 5000,
+      items: [
+        { id: "g1", card: "p-thunder", mods, level: 5, at: 1, feat: 14 },
+        { id: "g2", card: "p-thunder", mods, level: 0, at: 2 },
+      ],
+    },
+  });
+  await tap("[data-a=open][data-v=gear]");
+  await tap("[data-a=view][data-v=locker]");
+  await tap("[data-a=inspect][data-v=g1]");
+  check(await page.locator("[data-a=evolve]").isDisabled(), "a card can't evolve early");
+  await load(page, {
+    ...(await saved()),
+    loot: {
+      ...(await saved()).loot,
+      items: (await saved()).loot.items.map((i) => (i.id === "g1" ? { ...i, feat: 15 } : i)),
+    },
+  });
+  await tap("[data-a=open][data-v=gear]");
+  await tap("[data-a=view][data-v=locker]");
+  await tap("[data-a=inspect][data-v=g1]");
+  await tap("[data-a=evolve]");
+  await page.waitForSelector(".card.form1");
+  const copy = (await saved()).loot.items.find((i) => i.id === "g1");
+  check(copy.stage === 1 && copy.mods.length === 5 && copy.level === 5, "a ready card evolves");
+  check(
+    (await saved()).loot.items.every((i) => i.id !== "g2"),
+    "and uses up its spare copy",
+  );
+  await page.locator(".evolve").scrollIntoViewIfNeeded();
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: "shots/evolve.png" });
+  const wide = await page.evaluate(() =>
+    [...document.querySelectorAll(".evolve *")].some((e) => e.scrollWidth > e.clientWidth + 1),
+  );
+  check(!wide, "nothing is cut off on a small phone");
+  await tap("[data-a=form][data-v='0']");
+  await page.reload();
+  await page.waitForSelector(".play");
+  const back = (await saved()).loot.items.find((i) => i.id === "g1");
+  check(back.stage === 1 && back.form === 0, "an earlier form can be worn, and is remembered");
+  await tap("[data-a=play]");
+  await page.waitForTimeout(1500);
+  check(errors.length === 0, `no errors ${errors.join()}`);
+  await ctx.close();
+}
+
 async function offline() {
   const { ctx, page } = await open();
   await page.evaluate(() => navigator.serviceWorker.ready);
@@ -550,6 +611,7 @@ try {
     events,
     career,
     worlds,
+    evolve,
     offline,
     sizes,
   })) {

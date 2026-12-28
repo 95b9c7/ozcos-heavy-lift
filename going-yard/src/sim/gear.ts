@@ -31,6 +31,7 @@ import {
   TOKENS,
   pool,
 } from "../config/packs";
+import { FORM, formId } from "../config/evolve";
 import { lerp } from "../core/math";
 import type { Rng } from "../core/rng";
 
@@ -47,7 +48,19 @@ export interface GearItem {
   lock?: boolean;
   /** Not looked at yet. */
   fresh?: boolean;
+  /** The highest evolved form reached, and the one in use. Missing means as found. */
+  stage?: number;
+  form?: number;
+  /** Progress towards the item's own mission. */
+  feat?: number;
 }
+/** The form a copy is worn in. */
+export const formOf = (g: GearItem): number => Math.min(g.form ?? 0, g.stage ?? 0);
+/** What a copy is called and looks like in its present form. */
+export const shapeOf = (g: GearItem): CardDef => GEAR[formId(g.card, formOf(g))] as CardDef;
+/** How many of its modifiers count: each form adds one. */
+export const modsInUse = (g: GearItem): GearItem["mods"] =>
+  g.mods.slice(0, MOD_COUNT[CARD[g.card].rarity] + formOf(g));
 export type Pull = { card: string; mods: [StatKey, number][] } | { tokens: number; rarity: Rarity };
 
 export const modValue = (rarity: Rarity, key: StatKey, roll: number, level = 0): number =>
@@ -58,8 +71,9 @@ export function itemMods(g: GearItem): Mods {
   const c = CARD[g.card];
   const out: Mods = {};
   for (const [k, v] of Object.entries(c.mods) as [StatKey, number][])
-    out[k] = v * (1 + g.level * LEVEL_GAIN);
-  for (const [k, roll] of g.mods) out[k] = (out[k] ?? 0) + modValue(c.rarity, k, roll, g.level);
+    out[k] = v * (1 + g.level * LEVEL_GAIN) * FORM.base[formOf(g)];
+  for (const [k, roll] of modsInUse(g))
+    out[k] = (out[k] ?? 0) + modValue(c.rarity, k, roll, g.level);
   return out;
 }
 /** A single number for sorting. Every stat counts equally at its own scale. */
@@ -78,7 +92,7 @@ export const resolve = (
 ): { def: ItemDef; item?: GearItem } | null => {
   if (ITEM[ref]) return { def: ITEM[ref] };
   const item = items.find((i) => i.id === ref);
-  return item ? { def: CARD[item.card], item } : null;
+  return item ? { def: shapeOf(item), item } : null;
 };
 /** What each slot looks like, as ids the renderer knows. */
 export function outfit(save: {
@@ -96,6 +110,8 @@ export interface WornGear {
   /** Pack gear and set bonuses, after the ceilings. */
   pack: Mods;
   uniques: Set<UniqueId>;
+  /** The evolved form of each ability worn. */
+  forms: Partial<Record<UniqueId, number>>;
   sets: { set: SetDef; count: number }[];
   charges: number;
   /** Added to what coins and jackpots pay: 1 doubles them. */
@@ -113,6 +129,7 @@ export function wornGear(equipped: Record<Slot, string>, items: readonly GearIte
     shop: {},
     pack: {},
     uniques: new Set(),
+    forms: {},
     sets: [],
     charges: 0,
     pickups: 0,
@@ -133,7 +150,10 @@ export function wornGear(equipped: Record<Slot, string>, items: readonly GearIte
     const c = r.def as CardDef;
     if (c.cosmetic) continue;
     add(w.pack, itemMods(r.item));
-    if (c.unique) w.uniques.add(c.unique);
+    if (c.unique) {
+      w.uniques.add(c.unique);
+      if (formOf(r.item)) w.forms[c.unique] = formOf(r.item);
+    }
     if (c.set) counts.set(c.set, (counts.get(c.set) ?? 0) + 1);
   }
   for (const s of SETS) {

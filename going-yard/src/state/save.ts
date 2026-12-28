@@ -35,6 +35,7 @@ import {
   worldOpen,
 } from "../config/hall";
 import { PLACES, WORLDS, type WorldId } from "../config/places";
+import { TOP_FORM } from "../config/evolve";
 import type { GearItem } from "../sim/gear";
 import { type Ghost, readGhost } from "../sim/ghost";
 import { EVENT, type EventId } from "../config/events";
@@ -363,10 +364,11 @@ function validateItem(raw: unknown): GearItem | null {
   if (!isObj(raw) || typeof raw.id !== "string" || !/^g\d+$/.test(raw.id)) return null;
   const card = typeof raw.card === "string" ? CARD[raw.card] : undefined;
   if (!card) return null;
+  const stage = card.unique ? whole(raw.stage, 0, TOP_FORM) : 0;
   const mods: GearItem["mods"] = [];
   if (Array.isArray(raw.mods) && !card.cosmetic)
     for (const m of raw.mods) {
-      if (!Array.isArray(m) || mods.length >= MOD_COUNT[card.rarity]) continue;
+      if (!Array.isArray(m) || mods.length >= MOD_COUNT[card.rarity] + stage) continue;
       const key = m[0] as StatKey;
       if (MOD_KEYS.includes(key) && !mods.some((x) => x[0] === key))
         mods.push([key, num(m[1], 0, 1)]);
@@ -378,6 +380,11 @@ function validateItem(raw: unknown): GearItem | null {
     level: card.cosmetic ? 0 : whole(raw.level, 0, MAX_LEVEL),
     at: num(raw.at, 0),
   };
+  if (stage) {
+    g.stage = stage;
+    g.form = whole(raw.form, stage, stage);
+  }
+  if (card.unique && raw.feat) g.feat = whole(raw.feat);
   for (const k of ["fav", "lock", "fresh"] as const) if (raw[k] === true) g[k] = true;
   return g;
 }

@@ -15,6 +15,7 @@ import { type PlayerStats, computeStats } from "../sim/stats";
 import { PACKS, type TierId } from "../config/packs";
 import { type StadiumId, stadiumNeeds } from "../config/stadiums";
 import { type SkillId, SKILL, blocked, legal, skillPoints, spent } from "../config/skills";
+import { baseId } from "../config/evolve";
 import { XP, rankAt } from "../config/ranks";
 import { outfit } from "../sim/gear";
 import { type XpLine, hitXp, total } from "../sim/xp";
@@ -287,7 +288,8 @@ export class Progress {
     s.powerBounces += f.powerBounces;
     s.sweets += f.sweetBounces;
     s.stunts += f.interactions;
-    const bat = outfit(d).bat;
+    loot.practise(d, f, ft > previousBest);
+    const bat = baseId(outfit(d).bat);
     d.bats[bat] = (d.bats[bat] ?? 0) + 1;
     for (const [id, left] of f.uses) {
       const used = ABILITY[id].charges - left;

@@ -1,3 +1,4 @@
+import { EVOLVE } from "../config/evolve";
 import { ABILITY, type AbilityId } from "../config/abilities";
 import type { UniqueId } from "../config/cards";
 import { PICKUP, PICKUPS, type TierId } from "../config/packs";
@@ -231,6 +232,9 @@ export class Flight {
   /** Times each place rule has fired, and what some of them count towards the next. */
   private readonly ruled: Partial<Record<RuleId, number>> = {};
   private readonly tally: Partial<Record<RuleId, number>> = {};
+  /** Second goes that only fully evolved gear gets. */
+  private risen = false;
+  private tunneled = false;
   /** Seconds of upside-down gravity left, and of free gliding on ice. */
   private upside = 0;
   private glide = 0;
@@ -258,7 +262,7 @@ export class Flight {
     if (this.event === "supercharged") this.charges += ER.supercharged.charges;
     if (launch.quality === "perfect" || launch.quality === "legendary") {
       this.addCombo(launch.quality === "legendary" ? 3 : 1);
-      if (this.has("thunder")) this.kick("thunder", 1.1);
+      if (this.has("thunder")) this.kick("thunder", 1 + this.power("thunder"));
       if (this.once("meteorBat")) this.meteor = true;
     }
     if (launch.quality === "legendary" && this.skill("onTheNose", 1, this.charges < PB.maxCharges))
@@ -321,6 +325,13 @@ export class Flight {
 
   private has(id: UniqueId): boolean {
     return this.stats.uniques.has(id);
+  }
+  /** 0 as found, up to 2 evolved. */
+  private form(id: UniqueId): number {
+    return this.stats.forms[id] ?? 0;
+  }
+  private power(id: UniqueId): number {
+    return EVOLVE[id].power[this.form(id)];
   }
   /** True the first time only. */
   private once(id: UniqueId): boolean {
@@ -578,11 +589,11 @@ export class Flight {
     if (bi > this.furthestBiome) {
       this.furthestBiome = bi;
       this.events.push({ t: "biome", index: bi });
-      if (bi >= FAR && this.has("cosmicSlugger")) {
+      if (bi >= FAR - (this.form("cosmicSlugger") === 2 ? 1 : 0) && this.has("cosmicSlugger")) {
         this.events.push({ t: "unique", id: "cosmicSlugger" });
         this.by = "ability";
         this.airborne();
-        this.vx += 3 + this.ref * 0.07;
+        this.vx += 3 + this.ref * this.power("cosmicSlugger");
         this.vy = Math.max(this.vy, 0) + 7 + this.ref * 0.03;
       }
     }
@@ -594,7 +605,9 @@ export class Flight {
 
   private slip(): number {
     return (
-      (this.bounces === 0 && this.has("windbreaker") ? 0.75 : 1) *
+      (this.has("windbreaker") && this.bounces < Math.max(1, this.form("windbreaker"))
+        ? this.power("windbreaker")
+        : 1) *
       (this.still > 0 ? SK.slipstream.drag : 1) *
       (this.knows("thermals") && this.altitude > SK.thermals.above ? SK.thermals.drag : 1)
     );
@@ -613,7 +626,11 @@ export class Flight {
       this.stats.gravity *
       (a >= FAR ? this.stats.farGravity : 1) *
       this.storm() *
-      (this.fx.gravity > 0 ? 0.34 : this.fx.float > 0 ? (a >= FAR ? 0.82 : 0.94) : 1)
+      (this.fx.gravity > 0
+        ? 0.34
+        : this.fx.float > 0
+          ? (a >= FAR ? 0.82 : 0.94) - 0.04 * this.form("moonwalk")
+          : 1)
     );
   }
 
@@ -647,11 +664,17 @@ export class Flight {
       this.trigger("secondWind", false);
       return;
     }
-    if (this.once("phoenix")) {
+    const again = this.spent.has("phoenix") && this.form("phoenix") === 2 && !this.risen;
+    if (again) {
+      this.risen = true;
+      this.events.push({ t: "unique", id: "phoenix" });
+    }
+    if (again || this.once("phoenix")) {
+      const z = again ? 0.5 : 1;
       this.by = "ability";
       this.airborne();
-      this.vx += 8 + this.ref * 0.15;
-      this.vy = 11 + this.ref * 0.08;
+      this.vx += (8 + this.ref * this.power("phoenix")) * z;
+      this.vy = (11 + this.ref * 0.08) * z;
       this.addCombo(1);
       return;
     }
@@ -703,14 +726,21 @@ export class Flight {
       e = Math.max(e, PR.grace.e);
       loss = 0;
     }
-    if (this.has("rubber") && this.bounces % 3 === 2 && impact > 4) {
+    if (
+      this.has("rubber") &&
+      this.bounces % (this.form("rubber") === 2 ? 2 : 3) === (this.form("rubber") === 2 ? 1 : 2) &&
+      impact > 4
+    ) {
       this.events.push({ t: "unique", id: "rubber" });
-      e = Math.max(e, 0.95);
+      e = Math.max(e, this.power("rubber"));
       loss = 0;
     }
     if (this.bounces === 1 && this.once("gravityBreaker"))
-      this.fx.gravity = Math.max(this.fx.gravity, biomeIndexAt(this.x) >= FAR ? 3.5 : 1.5);
-    if (this.has("moonwalk")) this.fx.float = 1;
+      this.fx.gravity = Math.max(
+        this.fx.gravity,
+        (biomeIndexAt(this.x) >= FAR ? 3.5 : 1.5) * this.power("gravityBreaker"),
+      );
+    if (this.has("moonwalk")) this.fx.float = this.power("moonwalk");
     this.rolling = false;
     this.sinceBounce = 0;
     this.grace = !this.armed;
@@ -718,7 +748,9 @@ export class Flight {
     this.by = this.meteor || this.superArmed ? "ability" : this.armed ? "power" : "bounce";
     if (this.meteor) {
       this.meteor = false;
-      const more = 1 + this.stats.boost;
+      const more =
+        (1 + this.stats.boost) *
+        (this.bounces === 0 && this.spent.has("meteorBat") ? this.power("meteorBat") : 1);
       this.vy = 26 + impact * 0.5 + this.ref * 0.12 * more;
       this.vx += (8 + this.ref * 0.14) * more;
       power = true;
@@ -747,8 +779,15 @@ export class Flight {
     )
       this.vy = SK.skipper.up + this.ref * SK.skipper.ref;
     const { rule, twist } = ROUTE[biomeIndexAt(this.x)];
+    const perfect = ["perfect", "legendary"].includes(this.launch.quality);
     if (rule) this.rebound(rule);
     if (twist) this.rebound(twist);
+    if (
+      this.bounces === 0 &&
+      ((this.form("thunder") === 2 && perfect) ||
+        (this.form("meteorBat") === 2 && this.spent.has("meteorBat")))
+    )
+      this.clear(4);
     const sweet = this.sweet && this.by === "power";
     this.armed = this.sweet = false;
     this.bounces++;
@@ -828,17 +867,21 @@ export class Flight {
     }
     this.airborne();
     this.addCombo(this.sweet ? 3 : 2);
-    if (this.knows("shockwave")) {
-      let n = 0;
-      for (const o of this.objects) {
-        const role = objectDef(o.id).role;
-        if (o.hit || o.id === "fence" || (role !== "smash" && role !== "block")) continue;
-        if (o.x < this.x - 2 || o.x > this.x + SK.shockwave.reach || o.y > 14) continue;
-        if (n++ === 0) this.events.push({ t: "skill", id: "shockwave" });
-        this.shatter(o);
-        if (n >= SK.shockwave.most) break;
-      }
+    if (this.knows("shockwave") && this.clear(SK.shockwave.most))
+      this.events.push({ t: "skill", id: "shockwave" });
+  }
+  /** Breaks up to `most` things just ahead. Returns how many. */
+  private clear(most: number): number {
+    let n = 0;
+    for (const o of this.objects) {
+      const role = objectDef(o.id).role;
+      if (o.hit || o.id === "fence" || (role !== "smash" && role !== "block")) continue;
+      if (o.x < this.x - 2 || o.x > this.x + SK.shockwave.reach || o.y > 14) continue;
+      n++;
+      this.shatter(o);
+      if (n >= most) break;
     }
+    return n;
   }
 
   /** Breaks something from a distance. */
@@ -942,8 +985,17 @@ export class Flight {
       this.events.push({ t: "pack", tier: o.tier, x: o.x, y: o.y, z: o.z });
       return;
     }
-    if (d.role === "block" && this.once("quantum")) {
-      this.vx *= 1.12;
+    const twice =
+      d.role === "block" &&
+      this.form("quantum") === 2 &&
+      this.spent.has("quantum") &&
+      !this.tunneled;
+    if (twice) {
+      this.tunneled = true;
+      this.events.push({ t: "unique", id: "quantum" });
+    }
+    if (twice || (d.role === "block" && this.once("quantum"))) {
+      this.vx *= this.power("quantum");
       return;
     }
 

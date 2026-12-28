@@ -97,6 +97,20 @@ export function makeBall(l: Look): THREE.Mesh {
       mesh.add(spin);
     }
   }
+  // Evolved balls carry moons.
+  for (let i = 0; i < (l.tier ?? 0); i++) {
+    const orbit = new THREE.Group();
+    orbit.rotation.set(0.5 + i * 1.5, 0, 0.4 - i);
+    const r = 1.75 + i * 0.22;
+    orbit.add(new THREE.Mesh(new THREE.TorusGeometry(r, 0.035, 6, 44), glow(l.accent, 0.8)));
+    for (let k = 0; k < 2 + i; k++) {
+      const a = (k / (2 + i)) * Math.PI * 2;
+      const moon = new THREE.Mesh(new THREE.OctahedronGeometry(0.2), glow(k ? l.accent : 0xffffff));
+      moon.position.set(Math.cos(a) * r, Math.sin(a) * r, 0);
+      orbit.add(moon);
+    }
+    mesh.add(orbit);
+  }
   return mesh;
 }
 

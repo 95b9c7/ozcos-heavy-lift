@@ -11,7 +11,7 @@ import type { SaveData } from "../state/save";
 import { icon } from "./icons";
 
 type Shown = {
-  key: Exclude<keyof PlayerStats, "uniques" | "skills">;
+  key: Exclude<Figure, "uniques" | "skills">;
   name: string;
   as: "times" | "share" | "count";
 };
@@ -32,6 +32,7 @@ const FIGURES: Shown[] = [
   { key: "tough", name: "Obstacle resistance", as: "share" },
   { key: "charges", name: "Extra Power Bounces", as: "count" },
 ];
+type Figure = Exclude<keyof PlayerStats, "forms" | "uniques" | "skills">;
 const show = (v: number, as: Shown["as"]) =>
   as === "times" ? `×${v.toFixed(2)}` : as === "share" ? `${Math.round(v * 100)}%` : String(v);
 /** Every figure that differs between two outfits. */
