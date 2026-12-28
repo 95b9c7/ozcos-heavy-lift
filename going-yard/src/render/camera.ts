@@ -22,6 +22,8 @@ export class CameraRig {
   readonly camera = new THREE.PerspectiveCamera(60, 0.5, 0.1, 1400);
   mode: CameraMode = "home";
   reduced = false;
+  /** Looks down over the ball, so the ground beneath it stays in view. For Target Practice. */
+  overhead = false;
   private readonly pos = V(3, 1.4, 1.6);
   private readonly look = V(0, 0.8, -1);
   /** Position relative to the ball while following, so speed never causes lag. */
@@ -80,7 +82,13 @@ export class CameraRig {
       const v = Math.hypot(b.vx, b.vy);
       const fast = clamp(v / 200, 0, 1);
       const high = clamp(b.altitude / 90, 0, 1);
-      if (this.mode === "follow") {
+      if (this.mode === "follow" && this.overhead) {
+        const up = clamp(b.altitude / 28, 0, 1);
+        p.set(-13, 8.5, 0.6);
+        l.set(17, lerp(-3, -21, up), 0);
+        fov = 74;
+        rate = 5;
+      } else if (this.mode === "follow") {
         const dist = lerp(11.5, 16, fast);
         p.set(-dist, lerp(3.9, 6.4, high) - clamp(b.vy * 0.018, -1.6, 1.4), 1.1);
         l.set(13, -lerp(0.6, 6.5, high) + clamp(b.vy * 0.05, -3, 2), 0);

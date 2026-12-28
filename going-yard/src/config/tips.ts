@@ -1,4 +1,5 @@
 import { hallBar } from "./balance";
+import { MODES_AT } from "./modes";
 import type { SaveData } from "../state/save";
 
 export interface Tip {
@@ -50,6 +51,12 @@ export const TIPS: Tip[] = [
     icon: "gear",
     text: "Cards share sets. Wearing 2 or 4 from one set adds a bonus, shown at the top of your locker.",
     when: (s) => s.loot.items.length >= 4,
+  },
+  {
+    id: "modes",
+    icon: "modes",
+    text: "Modes are open. There's a new daily challenge every day, on the home screen.",
+    when: (s) => s.allTimeFt >= MODES_AT && s.stats.attempts >= 4,
   },
   {
     id: "builds",

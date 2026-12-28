@@ -10,7 +10,9 @@ import type { Flight } from "../sim/flight";
 import type { Pitch } from "../sim/hitting";
 import { type PlayerStats, computeStats } from "../sim/stats";
 import { PACKS, type TierId } from "../config/packs";
+import type { Run } from "../sim/modes";
 import * as loot from "./loot";
+import { type RunResult, settleRun } from "./modes";
 import { type SaveData, type SaveManager, newSave } from "./save";
 
 export interface AttemptResult {
@@ -213,6 +215,13 @@ export class Progress {
     };
   }
 
+  /** Banks a finished run. */
+  settleRun(run: Run): RunResult {
+    const r = settleRun(this.data, run);
+    this.commit();
+    return r;
+  }
+
   checkAchievements(): AchievementDef[] {
     const won = ACHIEVEMENTS.filter((a) => {
       if (this.data.achievements.includes(a.id)) return false;
@@ -264,6 +273,7 @@ export class Progress {
       loot: old.loot,
       builds: old.builds,
       tips: old.tips,
+      modes: old.modes,
       savedAt: 0,
     };
     for (const slot of Object.keys(old.equipped) as (keyof SaveData["equipped"])[])

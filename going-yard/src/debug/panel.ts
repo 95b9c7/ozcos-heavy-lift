@@ -1,3 +1,4 @@
+import { dailyPlan, dayKey } from "../sim/modes";
 import { ABILITIES } from "../config/abilities";
 import { BIOMES } from "../config/biomes";
 import { ITEMS } from "../config/equipment";
@@ -26,6 +27,8 @@ import { advise } from "../sim/advisor";
 import { type GoalId, GOALS } from "../config/builds";
 import type { Style } from "../sim/career";
 
+const dayFrom = (n: number) => dayKey(new Date(Date.now() + n * 86_400_000));
+
 /** Development only. main.ts imports this behind import.meta.env.DEV, so production never contains it. */
 export function mountDebug(game: Game): void {
   (window as unknown as { game: Game }).game = game;
@@ -47,7 +50,8 @@ export function mountDebug(game: Game): void {
     <p><select data-s="set">${SETS.map((s) => `<option value="${s.id}">${s.name}</option>`).join("")}</select><button data-l="set">Wear 4+ of set</button></p>
     <p><b>Career</b> <input data-s="rings" type="number" min="0" value="10"><button data-l="rings">Set rings</button><button data-l="inducted">Set inductions</button><button data-l="ready">Reach the Hall bar</button></p>
     <p><select data-s="goal">${GOALS.map((g) => `<option value="${g.id}">${g.name}</option>`).join("")}</select><button data-l="advise">Best build</button><button data-l="styles">Compare strategies</button></p>
-    <p><button data-l="migrate">Test migrations</button><button data-l="perf">Performance</button><button data-l="tips">Reset tips</button></p><pre data-o></pre></div>`;
+    <p><button data-l="migrate">Test migrations</button><button data-l="perf">Performance</button><button data-l="tips">Reset tips</button></p>
+    <p><b>Modes</b> <input data-s="day" type="number" value="1" title="days from today"><button data-l="daily">Play that day</button><button data-l="days">List 14 dailies</button><button data-l="nodaily">Forget dailies</button><button data-l="score">+ score</button></p><pre data-o></pre></div>`;
   document.body.append(el);
   const css = document.createElement("style");
   css.textContent = `.debug{position:fixed;left:4px;top:40%;z-index:99;font:11px/1.35 monospace;color:#fff}.debug>div{background:#000c;padding:6px;width:290px;max-height:56vh;overflow:auto}.debug button,.debug select,.debug input{font:inherit;margin:1px;color:#000;background:#fff;border:0;padding:3px 5px}.debug input{width:46px}.debug p{margin:3px 0}.debug pre{margin:0;white-space:pre-wrap}`;
@@ -143,6 +147,15 @@ export function mountDebug(game: Game): void {
       p.data.allTimeFt = Math.max(p.data.allTimeFt, p.data.bestFt);
     },
     tips: () => void (p.data.tips = []),
+    daily: () => game.startRun(dailyPlan(dayFrom(Number(pick("day"))))),
+    days: () =>
+      Array.from({ length: 14 }, (_, i) => dailyPlan(dayFrom(i)))
+        .map((d) => `${d.daily} ${d.mode} ${d.twist} ${d.powers.join("+")} ${d.goals.join("/")}`)
+        .join("\n"),
+    nodaily: () => void (p.data.modes.daily = {}),
+    score: () => {
+      if (game.run) game.run.score += Math.ceil(game.run.plan.goals[0] / 2);
+    },
     advise: () => {
       const job = advise(p.data, pick("goal") as GoalId);
       let r = job.next();

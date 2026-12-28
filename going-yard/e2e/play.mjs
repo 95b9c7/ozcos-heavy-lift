@@ -1,6 +1,6 @@
 /**
  * Plays the production build in a real browser, by touch, like a person would.
- * Usage: npm run build && npm run test:e2e [-- play|packs|builds|offline|sizes]
+ * Usage: npm run build && npm run test:e2e [-- play|packs|builds|modes|offline|sizes]
  * Needs Playwright available globally or in the project.
  */
 import { spawn } from "node:child_process";
@@ -186,7 +186,7 @@ async function builds() {
   );
   await tap("[data-a=spend]");
   check((await saved()).upgrades.strength >= 12, "coins can be spread over the upgrades");
-  check((await saved()).version === 3, "and is stored in the new format");
+  check((await saved()).version === 4, "and is stored in the new format");
   await tap("[data-a=close]");
   await tap("[data-a=open][data-v=gear]");
   await tap("[data-a=view][data-v=builds]");
@@ -226,6 +226,86 @@ async function offline() {
   );
 }
 
+/** Loads a save. Written from a page without the game on it, so the game cannot save over it. */
+async function load(page, save) {
+  await page.goto(url + "manifest.webmanifest");
+  await page.evaluate((s) => localStorage.setItem("going-yard/save", JSON.stringify(s)), save);
+  await page.goto(url);
+  await page.waitForSelector(".play");
+}
+const veteran = {
+  version: 3,
+  coins: 9000,
+  bestFt: 6000,
+  allTimeFt: 6000,
+  upgrades: { strength: 12, batSpeed: 9, bounce: 6 },
+  settings: { quality: "low" },
+};
+
+async function modes() {
+  const { ctx, page, errors } = await open(393, 760);
+  const tap = (sel) => page.locator(sel).first().dispatchEvent("click");
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("going-yard/save")));
+  check((await page.locator(".modes-go").count()) === 0, "a new player isn't shown modes yet");
+  await load(page, veteran);
+  await tap(".modes-go");
+  check((await page.locator(".daily [data-a=daily]").count()) === 1, "today's challenge is listed");
+  check((await page.locator(".mode").count()) === 4, "four modes can be played any time");
+
+  // The sandbox changes nothing.
+  const before = await saved();
+  await tap("[data-a=box-power][data-v='5']");
+  await tap("[data-a=sandbox]");
+  check(await swing(page), "the sandbox plays");
+  await tap("[data-a=pause]");
+  await tap("[data-a=leave-run]");
+  const after = await saved();
+  // Showing the home screen may save, which only moves the clock.
+  before.savedAt = after.savedAt = 0;
+  check(
+    after.coins === before.coins && after.bestFt === 6000 && !after.stats?.attempts,
+    "and changes nothing in the save",
+  );
+
+  await tap("[data-a=run][data-v=target]");
+  await page.waitForSelector(".runbar:not([hidden])");
+  // Swing with the ring, then drop the ball a moment later, until the run is over.
+  await page.evaluate(async () => {
+    const ring = document.querySelector(".ring");
+    const hud = document.querySelector(".hud");
+    const results = document.querySelector("[data-e=results]");
+    const tap = () =>
+      document
+        .querySelector("#stage canvas")
+        .dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
+    const end = performance.now() + 85_000;
+    let up = 0;
+    while (results.hidden && performance.now() < end) {
+      if (!ring.hidden && ring.classList.contains("now")) tap();
+      up = hud.hidden ? 0 : up + 1;
+      if (up === 12) tap();
+      await new Promise(requestAnimationFrame);
+    }
+  });
+  check((await page.locator(".log tr").count()) === 8, "Target Practice runs for eight swings");
+  await page.screenshot({ path: "shots/target.png" });
+  const s = await saved();
+  check(s.modes.runs.target === 1, "the run is recorded");
+  check(s.bestFt === 6000 && s.stats.attempts === 0, "and the Classic record is untouched");
+
+  await tap("[data-a=open][data-v=modes]");
+  await tap("[data-a=daily]");
+  await page.waitForSelector(".runbar:not([hidden])");
+  await tap("[data-a=pause]");
+  await tap("[data-a=leave-run]");
+  check(
+    Object.keys((await saved()).modes.daily).length === 0,
+    "leaving a daily early doesn't use it up",
+  );
+  check(errors.length === 0, "no errors " + errors.join(" | "));
+  await ctx.close();
+}
+
 async function sizes() {
   for (const [w, h] of [
     [320, 568],
@@ -234,6 +314,7 @@ async function sizes() {
     [820, 1180],
   ]) {
     const { ctx, page } = await open(w, h);
+    await load(page, veteran);
     await sleep(700);
     const bad = await page.evaluate(() => {
       const out = [];
@@ -255,7 +336,7 @@ async function sizes() {
 let code = 0;
 try {
   for (let i = 0; i < 40 && !(await fetch(url).catch(() => null)); i++) await sleep(250);
-  for (const [name, run] of Object.entries({ play, packs, builds, offline, sizes })) {
+  for (const [name, run] of Object.entries({ play, packs, builds, modes, offline, sizes })) {
     if (only && only !== name) continue;
     console.log(name);
     await run();

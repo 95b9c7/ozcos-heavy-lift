@@ -23,6 +23,15 @@ import {
 } from "./sim/hitting";
 import { outfit } from "./sim/gear";
 import { groundY } from "./sim/terrain";
+import {
+  type Plan,
+  type Run,
+  type SandboxSetup,
+  SandboxRun,
+  TargetRun,
+  makeRun,
+} from "./sim/modes";
+import type { PlayerStats } from "./sim/stats";
 import type { AttemptResult, Progress } from "./state/progress";
 import { UI } from "./ui/ui";
 
@@ -36,6 +45,8 @@ const RELEASE = { x: 17.55, y: 1.72, z: -0.26 };
 export class Game {
   phase: Phase = "home";
   flight: Flight | null = null;
+  /** The run being played, or null in Classic. */
+  run: Run | null = null;
   readonly audio = new GameAudio();
   readonly ui: UI;
   private readonly rng = new Rng((Date.now() ^ (Math.random() * 1e9)) >>> 0);
@@ -113,6 +124,8 @@ export class Game {
   // ------------------------------------------------------------------- phases
 
   home(): void {
+    this.run = null;
+    this.engine.targets.show([]);
     this.reset();
     this.phase = "home";
     this.engine.rig.set("home");
@@ -136,24 +149,45 @@ export class Game {
     this.subject = { x: 0, y: 1, z: 0, vx: 0, vy: 0, altitude: 0 };
   }
 
+  /** One Classic attempt. */
   play(): void {
+    this.run = null;
+    this.engine.targets.show([]);
+    this.step();
+  }
+  startRun(plan: Plan): void {
+    this.run = makeRun(plan);
+    this.step();
+  }
+  startSandbox(setup: SandboxSetup): void {
+    this.run = new SandboxRun(setup, this.progress.stats, this.rng.int(1, 2 ** 31));
+    this.step();
+  }
+  private get stats(): PlayerStats {
+    return this.run?.stats ?? this.progress.stats;
+  }
+
+  /** Back to the plate for the next pitch. */
+  private step(): void {
     const far = this.subject.x > 60;
-    const again = !!this.result;
+    const again = !!this.result || (this.run?.used ?? 0) > 0;
     this.reset();
     this.engine.dress(outfit(this.progress.data));
     this.engine.world.setSeed(this.progress.data.worldSeed);
     this.phase = "pitch";
+    this.engine.rig.overhead = this.run instanceof TargetRun;
     // Coming back from miles away, start behind the plate rather than sweeping across the world.
     if (far) this.engine.rig.set("home");
     this.engine.rig.set("pitch");
     this.newPitch();
     // Back at the plate from the results, there is nothing to walk up to.
     if (again) this.clock = -0.1;
+    if (this.run instanceof TargetRun) this.engine.targets.show(this.run.targets);
     this.ui.pitch(this.pitch);
   }
 
   private newPitch(): void {
-    this.pitch = choosePitch(this.rng, this.progress.data.bestFt);
+    this.pitch = this.run?.pitch() ?? choosePitch(this.rng, this.progress.data.bestFt);
     this.clock = -0.35;
     this.swung = this.missed = false;
     this.engine.batter.swing = -1;
@@ -187,8 +221,8 @@ export class Game {
       const late = this.last ? clamp((stamp - this.last) / 1000, -0.05, 0.05) : 0;
       this.swing(this.clock + late);
     } else if (this.phase === "flight" && this.flight) {
-      if (this.flight.tap() === "power") this.buzz(12);
-    } else if (this.phase === "landed" && this.landedFor > 0.25) this.showResults();
+      if ((this.run ? this.run.tap(this.flight) : this.flight.tap()) === "power") this.buzz(12);
+    } else if (this.phase === "landed" && this.landedFor > 0.25) this.advance();
   }
 
   private swing(at: number): void {
@@ -197,7 +231,7 @@ export class Game {
     this.audio.swing();
     this.engine.batter.swing = 0;
     this.error = at - this.idealTap;
-    this.quality = this.debug.force ?? classify(this.error, this.progress.stats.precision);
+    this.quality = this.debug.force ?? classify(this.error, this.stats.precision);
     this.ui.timing(this.error, this.quality);
     if (this.quality === "miss") {
       this.missed = true;
@@ -209,6 +243,21 @@ export class Game {
   }
 
   private whiff(): void {
+    if (this.run) {
+      // Letting one go by is free. Swinging through it uses up the swing.
+      if (this.swung) {
+        const s = this.run.settle(null);
+        this.audio.strike();
+        this.audio.aww();
+        this.ui.strike(`${this.error < 0 ? "Too early" : "Too late"}`);
+        if (this.run.over) return this.finishRun();
+        if (this.run instanceof TargetRun) this.engine.targets.show(this.run.targets);
+        this.ui.runs.strip(s);
+      } else this.ui.strike("Tap to swing");
+      this.newPitch();
+      this.clock = -0.9;
+      return;
+    }
     this.progress.recordMiss();
     this.audio.strike();
     if (this.swung) this.audio.aww();
@@ -219,12 +268,17 @@ export class Game {
 
   private connect(): void {
     const p = this.progress;
-    const launch = launchFor(this.quality, this.error, p.stats, this.rng);
+    const { run, stats } = this;
+    const launch =
+      run?.launch(this.quality, this.error) ?? launchFor(this.quality, this.error, stats, this.rng);
     if (this.debug.crit) launch.crit = true;
     if (this.debug.launchScale) launch.speed *= this.debug.launchScale;
-    const f = new Flight(launch, p.stats, this.rng.int(1, 2 ** 31), p.data.loadout);
-    f.x = CONTACT.x;
-    f.y = CONTACT.y;
+    const f =
+      run?.flight(launch) ?? new Flight(launch, stats, this.rng.int(1, 2 ** 31), p.data.loadout);
+    if (f.x < 1) {
+      f.x = CONTACT.x;
+      f.y = CONTACT.y;
+    }
     const { impactFrames, reducedMotion } = p.data.settings;
     const metal = GEAR[outfit(p.data).bat].look.kind !== "wood";
     if (launch.crit) {
@@ -340,8 +394,28 @@ export class Game {
     const f = this.flight!;
     this.phase = "landed";
     this.landedFor = 0;
-    this.result = this.progress.settle(f, this.pitch, this.topMph);
     this.engine.rig.set("end", this.subject);
+    if (this.run) {
+      const s = this.run.settle(f);
+      this.ui.runs.landed(s);
+      this.audio.crowd(s.tone === "great" ? 1 : s.tone === "good" ? 0.6 : 0.15);
+      if (s.tone === "great") {
+        this.audio.chime([79, 83, 86, 91], 0.06);
+        this.buzz([20, 30, 40]);
+        this.engine.fx.burst(f.x, f.y + 1, f.z, {
+          n: 50,
+          color: [0xffd24a, 0xffffff, 0xe8452c],
+          speed: 9,
+          up: 10,
+          size: 0.28,
+          life: 1.2,
+          gravity: 9,
+          carry: 0,
+        });
+      } else if (s.tone === "good") this.audio.chime([79, 86], 0.06);
+      return;
+    }
+    this.result = this.progress.settle(f, this.pitch, this.topMph);
     this.ui.landed(this.result);
     if (this.result.record && this.result.previousBest > 0) {
       this.audio.record();
@@ -357,6 +431,21 @@ export class Game {
       });
       this.buzz([20, 40, 20, 40, 60]);
     } else this.audio.crowd(0.5);
+  }
+
+  /** After the ball stops: on to the results, or the next swing of a run. */
+  private advance(): void {
+    if (!this.run) this.showResults();
+    else if (this.run.over) this.finishRun();
+    else this.step();
+  }
+  private finishRun(): void {
+    const run = this.run!;
+    const r = this.progress.settleRun(run);
+    this.phase = "results";
+    this.audio.crowd(r.stars ? 1 : 0.4);
+    if (r.record || r.newStars) this.audio.record();
+    this.ui.runs.results(run, r);
   }
 
   private showResults(): void {
@@ -512,6 +601,7 @@ export class Game {
       while (this.acc >= PHYSICS.fixedDt && !f.done) {
         this.previous = { x: f.x, y: f.y, z: f.z };
         f.step(PHYSICS.fixedDt);
+        this.run?.tick(f);
         this.acc -= PHYSICS.fixedDt;
       }
       for (const e of f.events) this.react(e, f);
@@ -540,6 +630,15 @@ export class Game {
     ball.shadow.scale.setScalar(spread);
     ball.shadow.material.opacity = 0.42 * clamp(1 - s.altitude / 90, 0.12, 1);
 
+    if (this.run instanceof TargetRun && this.phase === "flight" && !f.dived && f.time > 0.15) {
+      // Where the ball would come down if you tapped now.
+      const x = f.diveX();
+      ball.target.visible = true;
+      ball.target.position.set(x, groundY(x, 0) + 0.2, f.z);
+      ball.target.scale.setScalar(3);
+      ball.target.material.color.set(0xffd24a);
+    }
+    if (this.run instanceof TargetRun) this.engine.targets.slide(f.time);
     const charged = f.charges > 0 && !f.rolling && !f.done;
     const t = f.timeToGround();
     if (charged && t < 0.9 && f.vy < 6 && this.phase === "flight") {
@@ -602,7 +701,7 @@ export class Game {
       if (f.done) this.land();
     } else if (this.phase === "landed") {
       this.landedFor += real;
-      if (this.landedFor > (this.result?.record ? 1.7 : 1.3)) this.showResults();
+      if (this.landedFor > (this.result?.record ? 1.7 : 1.3)) this.advance();
     }
   }
 
@@ -674,6 +773,11 @@ export class Game {
         );
         break;
       }
+      case "dive":
+        this.audio.swing();
+        fx.shockwave(f.x, f.y, f.z, 4, 0xffffff, false, 0.35);
+        rig.shake(0.12);
+        break;
       case "tapMiss":
         this.ui.pop("Too soon", "bad");
         this.audio.deny();
@@ -683,6 +787,8 @@ export class Game {
         this.audio.chime([79, 86], 0.06);
         break;
       case "biome":
+        // Runs keep the view clear. The place is named in the corner anyway.
+        if (this.run) break;
         this.ui.place(e.index, e.index > this.progress.data.biomes);
         this.audio.chime(
           e.index > this.progress.data.biomes ? [67, 71, 74, 79, 83] : [74, 79],
@@ -858,6 +964,7 @@ export class Game {
       calls: this.engine.renderer.info.render.calls,
       triangles: this.engine.renderer.info.render.triangles,
       timeScale: this.timeScale,
+      run: this.run && { used: this.run.used, score: this.run.score, over: this.run.over },
     };
   }
 }

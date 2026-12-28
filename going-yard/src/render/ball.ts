@@ -119,8 +119,8 @@ export class BallView {
         transparent: true,
         depthWrite: false,
         polygonOffset: true,
-        polygonOffsetFactor: -4,
-        polygonOffsetUnits: -4,
+        polygonOffsetFactor: -8,
+        polygonOffsetUnits: -8,
         fog: false,
       });
     this.shadow = new THREE.Mesh(
@@ -146,6 +146,10 @@ export class BallView {
     );
     this.aura.visible = false;
     this.group.add(this.aura);
+    // After the painted field and the targets, which would otherwise cover them.
+    this.shadow.renderOrder = 10;
+    this.target.renderOrder = 11;
+    this.cue.renderOrder = 12;
     scene.add(this.group, this.shadow, this.cue, this.target);
   }
 

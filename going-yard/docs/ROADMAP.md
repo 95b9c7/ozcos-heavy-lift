@@ -3,13 +3,13 @@
 The working record of the expansion: what exists, what is next, why the numbers are what they are,
 and what has and has not been tested. Update it in the same commit as the work.
 
-| Phase            | Contents                                                                   | State   |
-| ---------------- | -------------------------------------------------------------------------- | ------- |
-| 1. Refinement    | Audit, economy, sets, performance, responsiveness, builds, quality of life | Done    |
-| 2. Replayability | Daily, Derby, Target, Trick Shot, Survival, Sandbox, world events, ghosts  | Next    |
-| 3. Career        | XP, ranks, rewards, four skill trees, stadiums, lifetime statistics        | Pending |
-| 4. Endgame       | Hall of Fame rewards, exclusive places, evolution, Infinite Yard           | Pending |
-| 5. Polish        | Visual and audio pass, accessibility, optimization, regression, deployment | Pending |
+| Phase            | Contents                                                                            | State     |
+| ---------------- | ----------------------------------------------------------------------------------- | --------- |
+| 1. Refinement    | Audit, economy, sets, performance, responsiveness, builds, quality of life          | Done      |
+| 2. Replayability | Daily, Derby, Target, Trick Shot, Survival, Sandbox done. World events, ghosts left | Half done |
+| 3. Career        | XP, ranks, rewards, four skill trees, stadiums, lifetime statistics                 | Pending   |
+| 4. Endgame       | Hall of Fame rewards, exclusive places, evolution, Infinite Yard                    | Pending   |
+| 5. Polish        | Visual and audio pass, accessibility, optimization, regression, deployment          | Pending   |
 
 ## Audit
 
@@ -146,14 +146,39 @@ Hitter flies furthest. Cosmic flies furthest in space for everyone, which is its
 - [x] Save version 3 with migrations from versions 1 and 2, tested
 - [x] Debug tools: rings, inductions, Hall bar, best build, strategies, migrations, performance
 
-## Phase 2 notes
+## Phase 2
 
-- `Mode` object: name, attempts, seed, stats override, powers, objective, settle and rewards.
-- Daily: seed from the local date and the game version. Claim once per date, stored in the save. Never
-  call a score verified.
-- Sandbox must not call `Progress.settle`. Test that the save is byte-identical afterwards.
-- World events: decided from the save's own dice before the pitch, so a restart cannot reroll them.
-- Ghosts: sample x, y and time about 8 times a second, delta-encode, keep one per mode. Budget 6 KB.
+- [x] Daily challenge: five formats in rotation, seven twists, powers and goals from the date
+- [x] Home Run Derby, Target Practice, Survival, Trick Shot, Sandbox
+- [x] Save version 4, with mode results kept through inductions
+- [ ] World events: decide them from the save's own dice before the pitch, so a restart cannot reroll them
+- [ ] Ghosts: sample x, y and time about 8 times a second, delta-encode, one per mode, within 6 KB
+
+### Decisions
+
+- **Club gear.** The brief left gear open for most modes. With your own, upgrades would make every
+  target trivial and an induction would put records out of reach. Club gear keeps scores about skill.
+- **Derby ends at the first bounce**, so ten swings take about a minute.
+- **Target Practice adds one control:** tap to drop. A gold ring shows where the ball would land.
+- **Trick Shot has no "catch a pack" trick.** It would have made packs farmable.
+- **Letting a pitch go by is free,** but the same pitch comes back, so there is nothing to fish for.
+- **Pay.** Three stars pay 0.6 to 2 typical Classic hits, less than Classic pays for the same time.
+  First-time stars add tokens and one pack per mode. A daily is worth 40 tokens, a pack and 3 hits.
+
+### Bot results
+
+Median of 60 runs. Stars are averages out of 3.
+
+| Mode            | Casual       | Regular      | Expert       | Length      |
+| --------------- | ------------ | ------------ | ------------ | ----------- |
+| Derby           | 4,701 / 0.7  | 5,663 / 1.3  | 7,329 / 2.4  | about 70 s  |
+| Target Practice | 765 / 1.4    | 990 / 2.4    | 1,190 / 2.9  | about 50 s  |
+| Survival        | 5 / 1.2      | 6 / 1.7      | 6 / 1.9      | 3 to 4 min  |
+| Trick Shot 1    | 3 / 2.6      | 3 / 2.8      | 3 / 2.8      | about 95 s  |
+| Long Ball       | 15,104 / 0.9 | 22,331 / 1.6 | 31,282 / 2.1 | about 110 s |
+
+Bots aim drops as well as they time swings, which flatters them in Target Practice. Its goals are the
+ones most worth checking by hand.
 
 ## Known issues
 
@@ -175,6 +200,7 @@ None of this has been done. Use one recent iPhone (Safari) and one mid-range And
 - [ ] Sound starts after the first tap, and returns after a call or a switch of apps
 - [ ] Vibration on Android. iPhones have none in Safari
 - [ ] Finding a build finishes within about ten seconds and the screen keeps moving
+- [ ] Target Practice: the drop feels fair, and the ring is easy to follow
 - [ ] Install to the home screen, then play in flight mode
 - [ ] Close the app in mid-flight and mid-pack. Nothing is lost
 - [ ] The notch and home bar cover nothing, and the page does not zoom or scroll

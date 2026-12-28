@@ -34,9 +34,11 @@ import { coins, statText, tokens, wornMods } from "./cards";
 import { icon } from "./icons";
 import { BuildsUI } from "./builds";
 import { LootUI } from "./loot";
+import { RunsUI } from "./runs";
 
-type Panel = "upgrades" | "packs" | "gear" | "powers" | "awards" | "hall" | "settings";
+type Panel = "modes" | "upgrades" | "packs" | "gear" | "powers" | "awards" | "hall" | "settings";
 const TITLES: Record<Panel, string> = {
+  modes: "Modes",
   upgrades: "Upgrades",
   packs: "Packs",
   gear: "Gear",
@@ -63,6 +65,7 @@ export class UI {
   private readonly el: Record<string, HTMLElement> = {};
   readonly loot: LootUI;
   private readonly builds: BuildsUI;
+  readonly runs: RunsUI;
   private amount: BuyAmount = 1;
   private slot: Slot = "bat";
   private picked = "";
@@ -98,11 +101,12 @@ export class UI {
             <div class="goal-text"><span data-e="goalName"></span><span data-e="goalFt"></span></div>
           </div>
         </div>
-        <div class="hud-side left"><div class="tag" data-e="where"></div><div class="tag"><b data-e="mph">0</b> mph</div></div>
+        <div class="hud-side left"><div class="tag" data-e="where"></div><div class="tag"><b data-e="mph">0</b> mph</div><div class="tricks" data-e="tricks"></div></div>
         <div class="hud-side right"><div class="tag">${icon("coin")}<b data-e="picked">0</b></div><div class="found" data-e="found" hidden></div><div class="combo" data-e="combo" hidden></div></div>
         <div class="hud-bottom"><div class="charges" data-e="charges"></div><div class="abilities" data-e="abilities"></div></div>
       </section>
       <button class="round pause" data-e="pause" data-a="pause" aria-label="Pause" hidden>${icon("pause")}</button>
+      <div class="runbar" data-e="runbar" hidden></div>
       <div class="ring" data-e="ring" hidden><i></i><u></u></div>
       <div class="call" data-e="call" role="status"></div>
       <div class="pops" data-e="pops" aria-hidden="true"></div>
@@ -128,9 +132,17 @@ export class UI {
       draw: () => this.draw(),
       toast: (t, kind) => this.toast(t, kind),
     });
+    this.runs = new RunsUI(game, this.el.runbar, this.el.landed, this.el.results, {
+      draw: () => this.draw(),
+      show: (...n) => this.show(...n),
+      clear: () => this.clearPlay(),
+      leave: () => this.close(true),
+      count: (el, to) => (this.counters = [{ el, from: 0, to, t: 0, d: 0.8, f: num, tick: 0 }]),
+      open: () => this.open("modes"),
+    });
     root.addEventListener("change", (e) => {
       const t = e.target as HTMLInputElement;
-      if (!this.builds.input(t)) this.loot.input(t);
+      if (!this.builds.input(t) && !this.runs.input(t)) this.loot.input(t);
     });
     root.addEventListener("click", (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>("[data-a]");
@@ -187,7 +199,9 @@ export class UI {
   }
   private show(...names: string[]): void {
     for (const n of ["home", "hud", "landed", "results"]) this.el[n].hidden = !names.includes(n);
-    this.el.pause.hidden = !names.includes("hud");
+    // A run can be left between pitches too. In Classic there is nothing to leave.
+    this.el.pause.hidden = !names.includes("hud") && !(this.game.run && !names.length);
+    this.el.runbar.hidden = !this.game.run || names.length > 0;
   }
 
   // -------------------------------------------------------------------- intents
@@ -198,7 +212,7 @@ export class UI {
     const audio = game.audio;
     audio.unlock();
     if (a === "view" || a === "open" || a === "close" || a === "play") this.builds.stop();
-    if (this.builds.act(a, v) || this.loot.act(a, v)) return;
+    if (this.builds.act(a, v) || this.loot.act(a, v) || this.runs.act(a, v)) return;
     switch (a) {
       case "play":
         audio.tap();
@@ -394,6 +408,7 @@ export class UI {
         }</div>
         <div class="lineup"><button class="big play" data-a="play">Play ball</button>
         <button class="packs-go" data-a="open" data-v="packs" aria-label="Dugout Packs${this.loot.waiting ? `, ${this.loot.waiting} to open` : ""}">${packArt(this.bestPack())}<span>Packs</span>${this.loot.waiting ? `<em>${num(this.loot.waiting)}</em>` : ""}</button></div>
+        ${this.runs.homeButton()}
         <nav>${nav("upgrades", "up", "Upgrades", p.affordableUpgrades)}${nav("gear", "gear", "Gear", this.loot.unseen || p.affordableItems)}${nav("powers", "powers", "Powers")}${nav("awards", "trophy", "Awards")}${nav("hall", "hall", "Hall", p.canInduct)}</nav>
       </div>`;
   }
@@ -428,6 +443,7 @@ export class UI {
   pitch(p: Pitch): void {
     this.show();
     this.clearPlay();
+    if (this.game.run) return this.runs.strip(null);
     if (this.game.progress.data.stats.attempts < 3)
       this.hint("Tap when the white ring meets the gold one", 3600);
     else if (p.kind !== "fastball") this.hint(p.name, 1300);
@@ -482,17 +498,28 @@ export class UI {
   }
 
   live(f: Flight, mph: number): void {
+    const { run } = this.game;
     const best = this.game.progress.data.bestFt;
     const ft = f.feet;
-    this.text(this.el.feet, feet(ft));
     this.text(this.el.mph, num(mph));
     this.text(this.el.picked, String(f.coins + f.gems * 8));
     this.text(this.el.where, BIOMES[f.furthestBiome].name);
-    const m = nextMilestone(ft, best);
-    this.el.goalBar.style.transform = `scaleX(${m.progress.toFixed(3)})`;
-    this.text(this.el.goalName, m.label);
-    this.text(this.el.goalFt, `${feet(m.ft)} ft`);
-    this.el.feet.parentElement!.classList.toggle("best", best > 0 && ft > best);
+    if (run) {
+      const h = run.hud(f);
+      this.text(this.el.feet, h.value);
+      this.el.goalBar.style.transform = `scaleX(${h.bar.toFixed(3)})`;
+      this.text(this.el.goalName, h.left);
+      this.text(this.el.goalFt, h.right);
+    } else {
+      const m = nextMilestone(ft, best);
+      this.text(this.el.feet, feet(ft));
+      this.el.goalBar.style.transform = `scaleX(${m.progress.toFixed(3)})`;
+      this.text(this.el.goalName, m.label);
+      this.text(this.el.goalFt, `${feet(m.ft)} ft`);
+    }
+    this.el.feet.parentElement!.classList.toggle("best", !run && best > 0 && ft > best);
+    this.runs.live(f, this.el.tricks);
+    this.el.charges.hidden = this.runs.noBounces;
     const pips = String(f.charges);
     if (this.el.charges.dataset.n !== pips) {
       this.el.charges.dataset.n = pips;
@@ -722,6 +749,7 @@ export class UI {
         : "";
     const p = this.panelOpen;
     const body = {
+      modes: () => this.runs.panel(),
       upgrades: () => this.upgrades(bought),
       packs: () => this.loot.packs(),
       gear: () =>
@@ -737,7 +765,7 @@ export class UI {
       hall: () => this.hall(),
       settings: () => this.settings(),
     }[p]();
-    const canPlay = p !== "settings" && this.game.phase !== "flight";
+    const canPlay = p !== "settings" && p !== "modes" && this.game.phase !== "flight";
     this.el.panel.innerHTML = `<header class="bar"><h2>${TITLES[p]}</h2>${p === "packs" || p === "gear" ? `<div class="purse tk" aria-label="Clubhouse Tokens">${tokens(this.game.progress.data.loot.tokens)}</div>` : ""}<div class="purse" aria-label="Coins">${coins(this.game.progress.data.coins)}</div><button class="round" data-a="close" data-v="" aria-label="Close">${icon("close")}</button></header>${body}${canPlay ? `<footer><button class="big" data-a="play" data-v="">Play ball</button></footer>` : ""}`;
     this.el.panel.dataset.drawn = this.drawn;
     if (same) this.el.panel.querySelector(".scroll")!.scrollTop = scroll;
@@ -884,7 +912,7 @@ export class UI {
           `<button data-a="quality" data-v="${v}" aria-pressed="${s.quality === v}">${v[0].toUpperCase() + v.slice(1)}</button>`,
       )
       .join("");
-    return `<div class="scroll">${this.paused ? `<button class="big" data-a="close" data-v="">Resume</button>` : ""}${slide("music", "Music")}${slide("sfx", "Sound effects")}${tick("haptics", "Vibration")}${tick("impactFrames", "Critical hit flashes")}${tick("reducedMotion", "Less motion, no flashes")}${tick("details", "Extra stats on results")}${this.paused || this.game.phase !== "home" ? "" : `<button class="big alt small preview" data-a="critical" data-v="">Preview a critical hit</button>`}
+    return `<div class="scroll">${this.paused ? `<button class="big" data-a="close" data-v="">Resume</button>${this.runs.leaveButtons()}` : ""}${slide("music", "Music")}${slide("sfx", "Sound effects")}${tick("haptics", "Vibration")}${tick("impactFrames", "Critical hit flashes")}${tick("reducedMotion", "Less motion, no flashes")}${tick("details", "Extra stats on results")}${this.paused || this.game.phase !== "home" ? "" : `<button class="big alt small preview" data-a="critical" data-v="">Preview a critical hit</button>`}
       <h3 class="sub">Graphics</h3><div class="seg" role="group" aria-label="Graphics quality">${q}</div>
       ${
         this.paused

@@ -20,6 +20,7 @@ import {
   importSave,
   newSave,
   validate,
+  SAVE_VERSION,
 } from "../src/state/save";
 
 const rich = (level = 25): SaveData => {
@@ -149,7 +150,7 @@ describe("save version 3", () => {
     delete old.loot.guard;
     delete old.loot.bulk;
     const v = validate(old)!;
-    expect(v.version).toBe(3);
+    expect(v.version).toBe(SAVE_VERSION);
     for (const k of [
       "coins",
       "rings",

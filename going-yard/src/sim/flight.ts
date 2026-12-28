@@ -61,13 +61,27 @@ export type FlightEvent =
   | { t: "biome"; index: number }
   | { t: "pack"; tier: TierId; x: number; y: number; z: number }
   | { t: "unique"; id: UniqueId }
+  | { t: "dive" }
   | { t: "stop" };
+
+/** How a game mode bends the world. Classic uses none of it. */
+export interface FlightRules {
+  /** Nothing in the way but the outfield wall. */
+  empty?: boolean;
+  /** No packs to catch. */
+  noPacks?: boolean;
+  /** Power Bounces to start with, in place of the usual number. */
+  charges?: number;
+  /** Makes some objects more common. */
+  bias?: Partial<Record<ObjectId, number>>;
+}
 
 /** What was carrying the ball. */
 export type Carry = "bat" | "bounce" | "power" | "stunt" | "ability" | "roll";
 
 export const CHUNK = 48;
 const AHEAD = 11;
+const DIVE = { keep: 0.22, speed: 44 };
 const GOOD_LANDING: Partial<Record<ObjectId, number>> = {
   trampoline: 3,
   boostPad: 2.4,
@@ -136,6 +150,9 @@ export class Flight {
   gems = 0;
   coinFt = 0;
   interactions = 0;
+  /** How often each kind of object was hit. */
+  readonly touched: Partial<Record<ObjectId, number>> = {};
+  dived = false;
   smashes = 0;
   bounces = 0;
   powerBounces = 0;
@@ -144,7 +161,7 @@ export class Flight {
   maxAltitude = 0;
   carryX = 0;
   furthestBiome = 0;
-  charges = PB.baseCharges;
+  charges: number = PB.baseCharges;
   /** Remaining uses of each equipped ability this attempt. */
   readonly uses = new Map<AbilityId, number>();
   readonly cooldown = new Map<AbilityId, number>();
@@ -188,6 +205,7 @@ export class Flight {
     readonly stats: PlayerStats,
     readonly seed: number,
     abilities: readonly AbilityId[] = [],
+    private readonly rules: FlightRules = {},
   ) {
     this.rng = new Rng(seed);
     this.packRng = new Rng(hash2(seed, 0x9ac4));
@@ -197,7 +215,7 @@ export class Flight {
     this.spin = launch.spin;
     this.ref = Math.max(24, launch.speed);
     for (const id of abilities) this.uses.set(id, ABILITY[id].charges);
-    this.charges += stats.charges;
+    this.charges = (rules.charges ?? this.charges) + stats.charges;
     if (launch.quality === "perfect" || launch.quality === "legendary") {
       this.addCombo(launch.quality === "legendary" ? 3 : 1);
       if (this.has("thunder")) this.kick("thunder", 1.1);
@@ -266,6 +284,30 @@ export class Flight {
       return "early";
     }
     return "none";
+  }
+
+  /** Drops the ball almost straight down, once. Target Practice only. */
+  dive(): boolean {
+    if (this.done || this.rolling || this.dived || this.bounces > 0) return false;
+    this.dived = true;
+    this.vx *= DIVE.keep;
+    this.vy = -DIVE.speed;
+    this.events.push({ t: "dive" });
+    return true;
+  }
+  /** Where the ball would land if it dived now. */
+  diveX(): number {
+    const g = this.gravity();
+    const vy = this.dived ? this.vy : -DIVE.speed;
+    const t = (vy + Math.sqrt(vy * vy + 2 * g * Math.max(0, this.altitude - P.ballRadius))) / g;
+    return this.x + this.vx * (this.dived ? 1 : DIVE.keep) * t;
+  }
+  /** Ends the attempt where the ball is. */
+  finish(): void {
+    if (this.done) return;
+    this.vx = 0;
+    this.done = true;
+    this.events.push({ t: "stop" });
   }
 
   timeToGround(): number {
@@ -601,6 +643,7 @@ export class Flight {
     let good = true;
     if (this.fx.ghost > 0 && d.role === "block") return;
     o.hit = true;
+    this.touched[o.id] = (this.touched[o.id] ?? 0) + 1;
     if (o.tier) {
       o.gone = true;
       this.packs.push(o.tier);
@@ -728,6 +771,14 @@ export class Flight {
     return o;
   }
 
+  /** A weight table with this mode's favourites turned up. Never adds what a place doesn't have. */
+  private favour(table: Partial<Record<ObjectId, number>>): Partial<Record<ObjectId, number>> {
+    const out = { ...table };
+    for (const k of Object.keys(this.rules.bias ?? {}) as ObjectId[])
+      if (out[k]) out[k] = out[k]! * this.rules.bias![k]!;
+    return out;
+  }
+
   private spawnAhead(): void {
     const here = Math.floor(this.x / CHUNK);
     if (this.nextChunk > here + AHEAD) return;
@@ -743,10 +794,11 @@ export class Flight {
     const rng = new Rng(hash2(this.seed, i));
     const x0 = i * CHUNK;
     if (i === 1) this.add("fence", 92, null, 0);
+    if (this.rules.empty) return;
     const bi = biomeIndexAt(x0 + CHUNK * 0.5);
     const b = BIOMES[bi];
     const luck = this.stats.luck;
-    const table = { ...b.objects };
+    const table = this.favour(b.objects);
     for (const k of Object.keys(table) as ObjectId[]) {
       const role = objectDef(k).role;
       if (role === "launch") table[k] = table[k]! * (1 + luck * 1.6);
@@ -778,7 +830,7 @@ export class Flight {
       }
     }
     if (rng.chance(0.3) && i > 1) {
-      const id = rng.weighted(b.air)!;
+      const id = rng.weighted(this.favour(b.air))!;
       this.add(id, x0 + rng.range(6, 42), rng.range(16, 95), rng.range(-3, 3));
     }
   }
@@ -788,6 +840,7 @@ export class Flight {
    * things to hit, far enough ahead to appear on the horizon. Luck tilts the odds.
    */
   private direct(): void {
+    if (this.rules.empty) return;
     const near = 100;
     let x = this.x;
     let y = this.y;
@@ -826,11 +879,16 @@ export class Flight {
           : null;
     this.clearAround(land[0], 9);
     if (table && Math.abs(land[0] - 92) > 10)
-      this.add(rng.weighted(table)!, land[0] + rng.range(-1.5, 2.5), null, rng.range(-1, 1));
+      this.add(
+        rng.weighted(this.favour(table))!,
+        land[0] + rng.range(-1.5, 2.5),
+        null,
+        rng.range(-1, 1),
+      );
 
     // Features along the way.
     const span = path.length - start;
-    const air = BIOMES[biomeIndexAt(land[0])].air;
+    const air = this.favour(BIOMES[biomeIndexAt(land[0])].air);
     const count = Math.min(4, 1 + Math.floor(span / 45));
     for (let n = 0; n < count; n++) {
       const i = start + Math.floor(((n + rng.range(0.1, 0.8)) / count) * span);
@@ -859,7 +917,7 @@ export class Flight {
   /** Now and then a pack drifts onto the ball's path, so finding one never needs extra control. */
   private placePack(path: readonly [number, number][], start: number): void {
     const rng = this.packRng;
-    if (this.packsPlaced >= PICKUP.most || !rng.chance(PICKUP.chance)) return;
+    if (this.rules.noPacks || this.packsPlaced >= PICKUP.most || !rng.chance(PICKUP.chance)) return;
     const p = path[start + Math.floor((path.length - start) * rng.range(0.1, 0.6))];
     if (!p || p[1] < 5) return;
     this.packsPlaced++;

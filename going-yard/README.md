@@ -21,6 +21,7 @@ npm run build:single # one self-contained HTML file in dist-single/ (no offline 
 | `npm run test:e2e`          | A real attempt, purchase and reload in Chromium (build first)     |
 | `node e2e/play.mjs offline` | Second launch with no network                                     |
 | `node e2e/play.mjs sizes`   | Small phone to tablet layouts                                     |
+| `node e2e/play.mjs modes`   | Sandbox, a full Target Practice run, leaving a daily              |
 | `node e2e/play.mjs packs`   | Opens a pack, reloads mid-reveal, equips a card                   |
 | `npm run sim`               | Bot careers at three skill levels, for tuning the economy         |
 
@@ -103,6 +104,21 @@ ten hits, inductions, packs caught in flight) or bought with coins. There is no 
   bot styles. `npx tsx tools/compare-builds.ts` compares the six sets. Golden
   Glove earns the most everywhere, Cosmic flies furthest beyond the clouds and the others lead in
   between. A test holds Golden Glove to that.
+
+## Modes
+
+Classic is the career. Everything else is a `Run` (`src/sim/modes.ts`): a fixed number of swings played
+for a score, with no idea of rewards or the screen. `src/state/modes.ts` turns a finished run into coins,
+tokens and packs. Numbers live in `src/config/modes.ts`.
+
+- **Home Run Derby, Target Practice, Survival and Trick Shot** lend everyone the same club gear, so a
+  score only measures hitting. They never touch Classic records, totals or awards.
+- **The daily challenge** is made from the device's date: mode, twist, powers, goals, pitches and world.
+  Each star pays once per date. There is no server, so scores aren't verified and nothing claims they
+  are. Raise `DAILY_VERSION` if a physics change would alter a day.
+- **Sandbox** uses your own gear and saves nothing. A test compares the save before and after.
+
+`npx tsx tools/modes.ts <mode> 60` plays bots through a mode and prints scores, stars and length.
 
 ## Hall of Fame
 

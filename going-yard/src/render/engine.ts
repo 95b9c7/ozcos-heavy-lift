@@ -11,6 +11,7 @@ import { makePropMaterial, uTime } from "./materials";
 import { ObjectsView } from "./objects";
 import { makeBall } from "./ball";
 import { Stadium } from "./stadium";
+import { TargetsView } from "./targets";
 import { World } from "./world";
 
 interface Tier {
@@ -37,6 +38,7 @@ export class Engine {
   readonly impact = new ImpactFrames();
   readonly ball: BallView;
   readonly stadium: Stadium;
+  readonly targets: TargetsView;
   readonly batter = new Batter("SLUGGER", "7");
   readonly pitcher = new Pitcher("ACE", "99", 0x9a6342, 0x1c1512, false);
   trailLook: Look = { main: 0xffffff, accent: 0xffffff };
@@ -74,6 +76,7 @@ export class Engine {
     this.world = new World(this.scene, this.prop, seed);
     this.objects = new ObjectsView(this.scene, this.prop);
     this.fx = new Effects(this.scene);
+    this.targets = new TargetsView(this.scene);
     this.ball = new BallView(this.scene);
     this.stadium = new Stadium(
       this.prop,

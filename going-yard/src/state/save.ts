@@ -1,3 +1,4 @@
+import { MODE_IDS, type ModeId } from "../config/modes";
 import { ABILITY, type AbilityId } from "../config/abilities";
 import { BIOMES } from "../config/biomes";
 import { CARD } from "../config/cards";
@@ -23,7 +24,7 @@ import { BUILD_NAME, GOALS, type GoalId } from "../config/builds";
 import { UPGRADES, type UpgradeId } from "../config/upgrades";
 import type { GearItem } from "../sim/gear";
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 const KEY = "going-yard/save";
 const BACKUP = "going-yard/save.bak";
 /** A save this version cannot read, damaged or from a newer game. Kept as it was, never overwritten by play. */
@@ -94,6 +95,17 @@ export interface Build {
   gear: Record<Slot, string> | null;
   powers: AbilityId[];
 }
+export interface ModesSave {
+  /** Best score in each mode. For Trick Shot, sets cleared. */
+  best: Record<ModeId, number>;
+  /** Most stars ever, so each first-time reward is paid once. */
+  stars: Record<ModeId, number>;
+  runs: Record<ModeId, number>;
+  /** Best result for each date. */
+  daily: Record<string, { score: number; stars: number }>;
+  /** Different days played. */
+  dailies: number;
+}
 export interface SaveData {
   version: number;
   savedAt: number;
@@ -121,6 +133,8 @@ export interface SaveData {
   hallReady: boolean;
   /** One-time tips already shown. */
   tips: string[];
+  /** Results outside Classic. Hall of Fame inductions leave them alone. */
+  modes: ModesSave;
 }
 const zeros = <K extends string>(keys: readonly K[]) =>
   Object.fromEntries(keys.map((k) => [k, 0])) as Record<K, number>;
@@ -142,6 +156,13 @@ export const newLoot = (): LootSave => ({
   tokensEarned: 0,
   guard: "mythic",
   bulk: "epic",
+});
+export const newModes = (): ModesSave => ({
+  best: zeros(MODE_IDS),
+  stars: zeros(MODE_IDS),
+  runs: zeros(MODE_IDS),
+  daily: {},
+  dailies: 0,
 });
 export const newBuilds = (): Build[] =>
   GOALS.map((g) => ({ goal: g.id, name: g.name, gear: null, powers: [] }));
@@ -191,6 +212,7 @@ export function newSave(): SaveData {
     builds: newBuilds(),
     hallReady: false,
     tips: [],
+    modes: newModes(),
   };
 }
 
@@ -211,6 +233,8 @@ const MIGRATIONS: Record<number, (s: Record<string, unknown>) => void> = {
   2: (s) => {
     s.hallReady = num(s.bestFt, 0) >= PRESTIGE.unlockFt;
   },
+  // Modes arrive with nothing played. An empty record is exactly right.
+  3: () => {},
 };
 
 const num = (v: unknown, fallback: number, max = 1e300) =>
@@ -317,6 +341,22 @@ function validateBuilds(raw: unknown): Build[] {
   return out;
 }
 
+function validateModes(raw: unknown): ModesSave {
+  const m = newModes();
+  if (!isObj(raw)) return m;
+  for (const id of MODE_IDS) {
+    if (isObj(raw.best)) m.best[id] = whole(raw.best[id]);
+    if (isObj(raw.stars)) m.stars[id] = whole(raw.stars[id], 0, 3);
+    if (isObj(raw.runs)) m.runs[id] = whole(raw.runs[id]);
+  }
+  if (isObj(raw.daily))
+    for (const [day, r] of Object.entries(raw.daily))
+      if (/^\d{4}-\d\d-\d\d$/.test(day) && isObj(r))
+        m.daily[day] = { score: whole(r.score), stars: whole(r.stars, 0, 3) };
+  m.dailies = whole(raw.dailies);
+  return m;
+}
+
 /** Turns anything into a valid save, or returns null if it is not one of ours. */
 export function validate(raw: unknown): SaveData | null {
   if (
@@ -352,6 +392,7 @@ export function validate(raw: unknown): SaveData | null {
   s.loadout = abilityList(src.loadout);
   s.builds = validateBuilds(src.builds);
   s.hallReady = src.hallReady === true;
+  s.modes = validateModes(src.modes);
   if (Array.isArray(src.tips))
     s.tips = [...new Set(src.tips.filter((t): t is string => typeof t === "string"))].slice(0, 99);
   s.bestFt = num(src.bestFt, 0);
