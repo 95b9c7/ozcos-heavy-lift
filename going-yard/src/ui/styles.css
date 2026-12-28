@@ -1376,7 +1376,10 @@ em {
   border-bottom: 2px solid #1b20361f;
 }
 .set input[type="range"] {
-  width: 52%;
+  flex: 1;
+  min-width: 0;
+  max-width: 52%;
+  margin-left: auto;
   accent-color: var(--red);
   height: 34px;
 }

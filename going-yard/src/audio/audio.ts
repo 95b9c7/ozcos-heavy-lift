@@ -2,7 +2,13 @@ import type { Biome } from "../config/biomes";
 import type { SurfaceId } from "../config/objects";
 import { clamp } from "../core/math";
 import type { Quality } from "../sim/hitting";
-import { Band } from "./music";
+import type { Settings } from "../state/save";
+import { AdaptiveMusicManager } from "./manager";
+import type { Sting } from "./score";
+import { type Scene, placeOf } from "./themes";
+
+type Mixer = Pick<Settings, "music" | "sfx" | "musicOn" | "sfxOn" | "adaptiveMusic">;
+const REVEALS: Sting[] = ["common", "uncommon", "rare", "epic", "legendary", "mythic"];
 
 const PENTA = [0, 2, 4, 7, 9];
 const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
@@ -12,25 +18,24 @@ export class GameAudio {
   private ctx: AudioContext | null = null;
   private music!: GainNode;
   private sfx!: GainNode;
-  /** Faders for hush(), kept apart from the player's volume settings. */
-  private musicDuck!: GainNode;
+  /** Fader for hush(), kept apart from the player's volume settings. */
   private sfxDuck!: GainNode;
   /** Bypasses the mix compressor. Only the critical crack uses it. */
   private punch!: GainNode;
   private noise!: AudioBuffer;
   private wind!: { gain: GainNode; filter: BiquadFilterNode };
   private crowdBed!: GainNode;
-  private volumes = { music: 0.6, sfx: 0.9 };
-  private nextNote = 0;
-  private timer = 0;
-  private band!: Band;
+  private mixer: Mixer = { music: 0.6, sfx: 0.9, musicOn: true, sfxOn: true, adaptiveMusic: true };
+  /** The soundtrack. Null until the first touch. */
+  band: AdaptiveMusicManager | null = null;
   private coinRun = 0;
   private lastCoin = 0;
 
   /** Must be called from a user gesture. */
   unlock(): void {
     if (this.ctx) {
-      if (this.ctx.state === "suspended") void this.ctx.resume();
+      // iOS reports "interrupted" after a call, so anything but running needs a nudge.
+      if (this.ctx.state !== "running") void this.ctx.resume();
       return;
     }
     const Ctor =
@@ -49,9 +54,8 @@ export class GameAudio {
     master.connect(c.destination);
     this.music = c.createGain();
     this.sfx = c.createGain();
-    this.musicDuck = c.createGain();
     this.sfxDuck = c.createGain();
-    this.music.connect(this.musicDuck).connect(master);
+    this.music.connect(master);
     this.sfx.connect(this.sfxDuck).connect(master);
     this.punch = c.createGain();
     // Rounds off the very top of the crack instead of clipping it.
@@ -66,17 +70,22 @@ export class GameAudio {
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     this.wind = this.loop("bandpass", 500, 0.8);
     this.crowdBed = this.loop("bandpass", 900, 0.6).gain;
-    this.setVolumes(this.volumes.music, this.volumes.sfx);
-    this.band = new Band(c, this.music, this.noise);
-    this.nextNote = c.currentTime + 0.1;
-    this.timer = window.setInterval(() => this.schedule(), 60);
+    this.band = new AdaptiveMusicManager(c, this.music, this.sfx);
+    this.configure(this.mixer);
+    this.band.start();
     void c.resume();
   }
 
-  setVolumes(music: number, sfx: number): void {
-    this.volumes = { music, sfx };
-    if (!this.ctx) return;
-    this.music.gain.setTargetAtTime(music * 0.72, this.ctx.currentTime, 0.05);
+  /** Takes over the player's sound settings. */
+  configure(m: Mixer): void {
+    this.mixer = m;
+    if (!this.ctx || !this.band) return;
+    const music = m.musicOn ? m.music : 0;
+    const sfx = m.sfxOn ? m.sfx : 0;
+    this.band.adaptive = m.adaptiveMusic;
+    // A silent band costs nothing, and still knows where it is in the tune.
+    this.band.audible = music > 0;
+    this.music.gain.setTargetAtTime(music * 0.9, this.ctx.currentTime, 0.05);
     this.sfx.gain.setTargetAtTime(sfx * 0.8, this.ctx.currentTime, 0.02);
     this.punch.gain.setTargetAtTime(sfx * 0.42, this.ctx.currentTime, 0.02);
   }
@@ -176,13 +185,8 @@ export class GameAudio {
     this.tone(150, 0.16, { to: 60, vol: 0.5 });
   }
   crack(q: Quality, metal: boolean): void {
-    if (this.ctx) {
-      // The band ducks for a moment so contact always cuts through.
-      const t = this.ctx.currentTime;
-      this.musicDuck.gain.cancelScheduledValues(t);
-      this.musicDuck.gain.setTargetAtTime(0.25, t, 0.005);
-      this.musicDuck.gain.setTargetAtTime(1, t + 0.18, 0.25);
-    }
+    // The band ducks for a moment so contact always cuts through.
+    this.band?.duck(0.25, 1400, 0.18, 0.25);
     const p = {
       miss: 0,
       poor: 0.45,
@@ -209,6 +213,7 @@ export class GameAudio {
     const t = c.currentTime;
     const out = c.createGain();
     out.connect(this.punch);
+    this.band?.duck(0.06, 400, 0.4, 0.35);
     // The bite: a click, then wood fibres tearing a few milliseconds apart.
     this.hiss(0.02, { type: "highpass", freq: 3200, vol: 1.5, at: t, out, attack: 0.0005 });
     for (const [dt, vol] of [
@@ -251,10 +256,10 @@ export class GameAudio {
   hush(on: boolean): void {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    for (const g of [this.musicDuck.gain, this.sfxDuck.gain]) {
-      g.cancelScheduledValues(t);
-      g.setTargetAtTime(on ? 0.04 : 1, t, on ? 0.006 : g === this.musicDuck.gain ? 0.35 : 0.004);
-    }
+    this.band?.hush(on);
+    const g = this.sfxDuck.gain;
+    g.cancelScheduledValues(t);
+    g.setTargetAtTime(on ? 0.04 : 1, t, on ? 0.006 : 0.004);
   }
 
   /** What follows a big hit: the boom, and a fanfare for the best timing. */
@@ -266,12 +271,9 @@ export class GameAudio {
     }
     this.tone(120, 0.55, { to: 32, vol: 0.9 });
     this.hiss(0.6, { type: "lowpass", freq: 1200, to: 90, vol: 0.5 });
-    if (q !== "perfect" && q !== "legendary") return;
-    const t = this.ctx.currentTime;
-    const notes = q === "legendary" ? [72, 76, 79, 84, 88, 91] : [72, 76, 79, 84];
-    notes.forEach((n, i) =>
-      this.tone(hz(n), 0.6, { type: "triangle", at: t + 0.05 + i * 0.05, vol: 0.2 }),
-    );
+    if (q === "legendary") this.band?.accent("legendaryHit");
+    else if (crit) this.band?.accent("critical");
+    else if (q === "perfect") this.band?.accent("perfect");
     if (q === "legendary") {
       this.tone(60, 1.4, { to: 26, vol: 0.9 });
       this.hiss(1.4, { freq: 300, to: 5000, vol: 0.22, attack: 0.5, q: 0.6 });
@@ -314,6 +316,8 @@ export class GameAudio {
       this.tone(170, 0.4, { to: 560, vol: 0.5 });
       this.tone(80, 0.3, { to: 36, vol: 0.8 });
       this.hiss(0.3, { freq: 700, to: 3400, vol: 0.3 });
+      this.band?.duck(0.6, 5000, 0.05, 0.12);
+      this.band?.accent("power", true);
       return;
     }
     if (s === "water") {
@@ -376,13 +380,9 @@ export class GameAudio {
   deny(): void {
     this.tone(170, 0.14, { type: "square", to: 130, vol: 0.1 });
   }
-  /** A pack caught in flight. Richer for better packs. */
+  /** A pack caught in flight. Deeper for better packs. */
   packFound(rank: number): void {
-    this.chime(
-      [72, 76, 79, 84, 88].map((n) => n + rank),
-      0.06,
-      0.18,
-    );
+    this.band?.accent("pack", true);
     this.hiss(0.5, { freq: 900, to: 6000, vol: 0.2, q: 1.4, attack: 0.05 });
     if (rank >= 3) this.tone(98, 0.7, { to: 49, vol: 0.45 });
   }
@@ -395,7 +395,7 @@ export class GameAudio {
       return;
     }
     this.boost();
-    this.chime(id === "phoenix" ? [67, 74, 79, 86] : [71, 78, 83, 90], 0.07, 0.15);
+    this.chime(id === "phoenix" ? [67, 74, 79, 86] : [71, 76, 83, 88], 0.07, 0.15);
   }
   /** Foil ripping open. */
   tear(): void {
@@ -418,28 +418,10 @@ export class GameAudio {
   /** A card turning over, by rarity from 0 to 5. */
   flip(rank: number): void {
     this.hiss(0.09, { freq: 1800, to: 3600, vol: 0.28, q: 0.8 });
-    if (rank === 0) return this.tone(330, 0.12, { type: "triangle", vol: 0.16 });
-    if (rank < 4)
-      return this.chime(
-        [
-          [72, 79],
-          [72, 76, 83],
-          [72, 76, 79, 86],
-        ][rank - 1],
-        0.06,
-        0.15,
-      );
+    this.band?.accent(REVEALS[rank]);
+    if (rank < 4) return;
     this.tone(82, 1.1, { to: 41, vol: 0.8 });
-    if (rank === 4) {
-      // Gold: a bright major fanfare with a ring on top.
-      this.chime([67, 72, 76, 79, 84, 88, 91], 0.075, 0.2);
-      this.tone(hz(96), 1.6, { vol: 0.07, attack: 0.3 });
-    } else {
-      // Mythic: slower, wider and a little unearthly.
-      this.chime([57, 64, 71, 75, 80, 87, 92, 99], 0.11, 0.2);
-      this.hiss(2, { freq: 400, to: 7000, vol: 0.2, attack: 0.8, q: 0.7 });
-      this.tone(hz(45), 2.4, { type: "sawtooth", vol: 0.07, attack: 0.5 });
-    }
+    if (rank === 5) this.hiss(2, { freq: 400, to: 7000, vol: 0.2, attack: 0.8, q: 0.7 });
   }
   scrap(): void {
     this.hiss(0.25, { freq: 2600, to: 700, vol: 0.35 });
@@ -449,39 +431,45 @@ export class GameAudio {
     this.chime([72, 76, 79, 84, 79, 84], 0.09, 0.2);
   }
   record(): void {
-    this.chime([67, 72, 76, 79, 84, 88], 0.08, 0.2);
+    this.band?.accent("record");
     this.crowd(1);
+  }
+  /** Into the Hall of Fame: the tune's own fanfare. */
+  induct(): void {
+    this.band?.accent("induct");
+    this.crowd(1);
+  }
+  /** Somewhere the ball has never been. */
+  discover(): void {
+    this.band?.accent("place", true);
   }
   combo(n: number): void {
     this.tone(hz(67 + PENTA[n % 5] + 12 * Math.min(2, Math.floor(n / 5))), 0.16, {
       type: "triangle",
       vol: 0.16,
     });
+    if (n % 5 === 0) this.band?.accent("combo", true);
   }
   tick(i: number): void {
     this.tone(hz(72 + (i % 12)), 0.03, { type: "square", vol: 0.03 });
   }
 
-  /** Wind for fast flight only, kept under the music, and the tune that suits the place. */
+  /** Wind for fast flight only, kept under the music. */
   air(speed: number, b: Biome, playing: boolean): void {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     const v = playing ? clamp((speed - 40) / 160, 0, 1) : 0;
     this.wind.gain.gain.setTargetAtTime(b.stars === 1 ? 0 : v * 0.07, t, 0.15);
     this.wind.filter.frequency.setTargetAtTime(350 + v * 900, t, 0.15);
-    const [key, bright] = b.mood;
-    this.band.want = { song: bright > 0.5 ? "ballpark" : "stars", key, energy: playing ? 1 : 0 };
   }
-
-  /** Queues music slightly ahead of time, so a slow frame never makes it stumble. */
-  private schedule(): void {
-    const c = this.ctx;
-    if (!c || c.state !== "running") return;
-    if (this.nextNote < c.currentTime) this.nextNote = c.currentTime + 0.05;
-    while (this.nextNote < c.currentTime + 0.3) this.nextNote = this.band.play(this.nextNote);
+  /** Tells the band what is going on. */
+  scene(theme: Scene["theme"], b: Biome, speed: number, combo: number): void {
+    if (!this.band) return;
+    const energy = clamp(0.15 + (speed / 160) * 0.55 + (combo / 20) * 0.4, 0, 1);
+    this.band.scene = { theme, place: placeOf(b.id), energy };
   }
   dispose(): void {
-    clearInterval(this.timer);
+    this.band?.stop();
     void this.ctx?.close();
   }
 }

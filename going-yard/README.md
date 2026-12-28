@@ -40,7 +40,8 @@ src/config   every number and content table: balance, upgrades, objects, abiliti
 src/sim      the game rules, with no rendering or browser code: hitting, flight, terrain, economy
 src/state    save format, validation, progression, Hall of Fame
 src/render   Three.js: world, objects, characters, camera, particles
-src/audio    synthesized effects, and two written tunes (music.ts) played by a small synth band
+src/audio    synthesized effects, and the adaptive soundtrack: score.ts (the notes), samples.ts
+             (instruments), themes.ts (who plays when), manager.ts (transport, buses, ducking)
 src/ui       menus and HUD
 src/debug    developer panel; loaded only in dev and absent from production builds
 src/game.ts  connects them and owns the frame loop

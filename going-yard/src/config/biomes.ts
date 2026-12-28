@@ -34,8 +34,6 @@ export interface Biome {
   /** Tint for boulders. */
   rock: number;
   ambientFx: "pollen" | "leaves" | "snow" | "dust" | "spray" | "neon" | "mist" | "stars";
-  /** Music: semitone offset from C and brightness 0..1. */
-  mood: [key: number, bright: number];
   blurb: string;
 }
 
@@ -65,7 +63,6 @@ export const BIOMES: Biome[] = [
     objects: { trampoline: 1.1, boostPad: 1.3, crates: 0.8, mud: 0.4 },
     air: { balloon: 1, speedRing: 1 },
     ambientFx: "pollen",
-    mood: [0, 0.8],
     blurb: "Where everybody starts",
   },
   {
@@ -107,7 +104,6 @@ export const BIOMES: Biome[] = [
     },
     air: { balloon: 1.2, speedRing: 1, platform: 0.5 },
     ambientFx: "leaves",
-    mood: [0, 0.8],
     blurb: "Mind the hot dog carts",
   },
   {
@@ -153,7 +149,6 @@ export const BIOMES: Biome[] = [
     },
     air: { balloon: 1.4, speedRing: 1, platform: 0.7 },
     ambientFx: "pollen",
-    mood: [5, 0.75],
     blurb: "Sprinklers on, windows at risk",
   },
   {
@@ -200,7 +195,6 @@ export const BIOMES: Biome[] = [
     },
     air: { balloon: 1, blimp: 0.7, speedRing: 1.1, platform: 0.8 },
     ambientFx: "leaves",
-    mood: [5, 0.85],
     blurb: "Donuts the size of houses",
   },
   {
@@ -247,7 +241,6 @@ export const BIOMES: Biome[] = [
     },
     air: { blimp: 1.3, balloon: 0.6, speedRing: 1.2, platform: 1.1, plane: 0.4 },
     ambientFx: "dust",
-    mood: [9, 0.6],
     blurb: "Rush hour, golden hour",
   },
   {
@@ -289,7 +282,6 @@ export const BIOMES: Biome[] = [
     },
     air: { balloon: 1.3, plane: 0.9, speedRing: 1.2, platform: 0.7 },
     ambientFx: "pollen",
-    mood: [7, 0.8],
     blurb: "No speed limit for baseballs",
   },
   {
@@ -333,7 +325,6 @@ export const BIOMES: Biome[] = [
     },
     air: { balloon: 1.6, speedRing: 1.1, platform: 0.8 },
     ambientFx: "leaves",
-    mood: [2, 0.65],
     blurb: "If a ball lands in a forest",
   },
   {
@@ -372,7 +363,6 @@ export const BIOMES: Biome[] = [
     },
     air: { balloon: 1, plane: 0.9, speedRing: 1.2, platform: 1, cloudTramp: 0.7 },
     ambientFx: "snow",
-    mood: [4, 0.7],
     blurb: "Thin air, long carries",
   },
   {
@@ -411,7 +401,6 @@ export const BIOMES: Biome[] = [
     },
     air: { balloon: 1.6, plane: 0.7, speedRing: 1.3, platform: 1 },
     ambientFx: "dust",
-    mood: [1, 0.6],
     blurb: "It's a dry heat",
   },
   {
@@ -449,7 +438,6 @@ export const BIOMES: Biome[] = [
     },
     air: { balloon: 1.2, plane: 1.1, blimp: 0.7, speedRing: 1.3, platform: 1.2, cloudTramp: 0.6 },
     ambientFx: "spray",
-    mood: [0, 0.95],
     blurb: "Skip it like a stone",
   },
   {
@@ -493,7 +481,6 @@ export const BIOMES: Biome[] = [
     },
     air: { drone: 2, speedRing: 1.8, platform: 1.4, blimp: 0.7, ufo: 0.4 },
     ambientFx: "neon",
-    mood: [9, 0.4],
     blurb: "The year is several",
   },
   {
@@ -530,7 +517,6 @@ export const BIOMES: Biome[] = [
     },
     air: { plane: 1.6, balloon: 0.9, cloudTramp: 1.6, speedRing: 1.5, satellite: 0.5, blimp: 0.7 },
     ambientFx: "mist",
-    mood: [5, 0.9],
     blurb: "Solid enough, somehow",
   },
   {
@@ -569,7 +555,6 @@ export const BIOMES: Biome[] = [
     },
     air: { satellite: 2, asteroid: 1.8, speedRing: 1.6, ufo: 0.9, platform: 0.7 },
     ambientFx: "stars",
-    mood: [2, 0.35],
     blurb: "Riding a ring of ice",
   },
   {
@@ -607,7 +592,6 @@ export const BIOMES: Biome[] = [
     },
     air: { satellite: 1.4, asteroid: 1.4, speedRing: 1.5, ufo: 1.1, platform: 0.9 },
     ambientFx: "stars",
-    mood: [4, 0.45],
     blurb: "One small tap",
   },
   {
@@ -648,7 +632,6 @@ export const BIOMES: Biome[] = [
     },
     air: { ufo: 2.2, speedRing: 1.6, platform: 1.1, asteroid: 0.6 },
     ambientFx: "neon",
-    mood: [1, 0.5],
     blurb: "The locals collect baseballs",
   },
   {
@@ -687,7 +670,6 @@ export const BIOMES: Biome[] = [
     },
     air: { speedRing: 2, ufo: 1.3, asteroid: 1.2, satellite: 0.6, platform: 1 },
     ambientFx: "stars",
-    mood: [6, 0.5],
     blurb: "Out of the park. Out of the galaxy.",
   },
 ];

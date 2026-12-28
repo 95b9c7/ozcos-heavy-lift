@@ -1,3 +1,4 @@
+import { mountMusicLab } from "./music";
 import { dailyPlan, dayKey } from "../sim/modes";
 import { ABILITIES } from "../config/abilities";
 import { BIOMES } from "../config/biomes";
@@ -51,6 +52,7 @@ export function mountDebug(game: Game): void {
     <p><b>Career</b> <input data-s="rings" type="number" min="0" value="10"><button data-l="rings">Set rings</button><button data-l="inducted">Set inductions</button><button data-l="ready">Reach the Hall bar</button></p>
     <p><select data-s="goal">${GOALS.map((g) => `<option value="${g.id}">${g.name}</option>`).join("")}</select><button data-l="advise">Best build</button><button data-l="styles">Compare strategies</button></p>
     <p><button data-l="migrate">Test migrations</button><button data-l="perf">Performance</button><button data-l="tips">Reset tips</button></p>
+    <p><button data-l="music">Music lab</button></p>
     <p><b>Modes</b> <input data-s="day" type="number" value="1" title="days from today"><button data-l="daily">Play that day</button><button data-l="days">List 14 dailies</button><button data-l="nodaily">Forget dailies</button><button data-l="score">+ score</button></p><pre data-o></pre></div>`;
   document.body.append(el);
   const css = document.createElement("style");
@@ -72,6 +74,7 @@ export function mountDebug(game: Game): void {
     return loot.craft(p.data, id) ?? "";
   };
   const tools: Record<string, () => string | void> = {
+    music: () => mountMusicLab(game.audio),
     grant: () => void (p.data.loot.packs[pick("tier") as TierId] += 1),
     grant10: () => void (p.data.loot.packs[pick("tier") as TierId] += 10),
     open: () => {

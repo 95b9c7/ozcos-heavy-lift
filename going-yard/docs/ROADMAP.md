@@ -180,6 +180,26 @@ Median of 60 runs. Stars are averages out of 3.
 Bots aim drops as well as they time swings, which flatters them in Target Practice. Its goals are the
 ones most worth checking by hand.
 
+## Soundtrack: "Out of the Park"
+
+One piece, 112 BPM, 7/4 as 3+2+2, D Dorian, 16 measures (60 s). It starts at the first touch and
+never restarts: the measure always comes from the audio clock. Screens and places only fade players
+in and out, and new patterns enter on a downbeat.
+
+- **Variation.** Four loops differ in who carries each phrase, piano inversion, passing notes, fills
+  and arpeggio shape, so about four minutes pass before anything repeats. Chance is seeded.
+- **Instruments** are synthesized once into short buffers (about 6 MB, 70 ms on a desktop, spread
+  between frames). Bass and lead are two always-on synths, for slides. A note is two audio nodes.
+- **Accents** are built from the sounding chord and follow the effects volume, so card reveals and
+  big hits still ring with the music off. The old fixed chimes for those moments are gone.
+- **Levels** were set by measurement above 250 Hz, which is about what a phone speaker plays.
+  Arrangements sit between -14 and -19 dB RMS before the volume setting and peak under 0.92.
+- A critical hit drops the band by about 30 dB. It is back within half a second.
+- **Music lab:** `npm run dev`, DBG, Music lab. Force any mix and place, solo and trim instruments,
+  fire accents, watch voices and scheduler time, save a WAV.
+
+Judged by measurement only. The balance needs a pair of ears, and a phone.
+
 ## Known issues
 
 - Not tested on a physical phone. Everything below is unchecked.
@@ -198,6 +218,8 @@ None of this has been done. Use one recent iPhone (Safari) and one mid-range And
 - [ ] A tap lands when it feels like it should, with sound on and through Bluetooth
 - [ ] Sweet bounces are possible but not easy
 - [ ] Sound starts after the first tap, and returns after a call or a switch of apps
+- [ ] The bass line can be heard on the phone's own speaker, and nothing sounds harsh for ten minutes
+- [ ] Music carries on without a stumble through a long flight, and does not drain or heat the phone
 - [ ] Vibration on Android. iPhones have none in Safari
 - [ ] Finding a build finishes within about ten seconds and the screen keeps moving
 - [ ] Target Practice: the drop feels fair, and the ring is easy to follow

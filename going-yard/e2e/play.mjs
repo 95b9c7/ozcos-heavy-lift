@@ -103,6 +103,18 @@ async function play() {
   check(painted, "gear thumbnails render");
   await page.tap("[data-a=close]");
   await page.tap("[data-v=settings]");
+  await page.uncheck("[name=musicOn]");
+  await page.uncheck("[name=adaptiveMusic]");
+  await page.tap("[data-a=close]");
+  await page.reload();
+  await page.waitForSelector(".play");
+  await page.tap("[data-v=settings]");
+  check(
+    !(await page.isChecked("[name=musicOn]")) &&
+      !(await page.isChecked("[name=adaptiveMusic]")) &&
+      (await page.isChecked("[name=sfxOn]")),
+    "music switches are remembered",
+  );
   await page.tap("[data-v=reset]");
   check((await page.textContent(".panel")).includes("can't be undone"), "reset asks first");
   check(errors.length === 0, "no errors" + (errors[0] ? ": " + errors[0] : ""));

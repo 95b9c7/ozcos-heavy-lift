@@ -109,7 +109,7 @@ export class Game {
 
   applySettings(): void {
     const s = this.progress.data.settings;
-    this.audio.setVolumes(s.music, s.sfx);
+    this.audio.configure(s);
     this.engine.rig.reduced = s.reducedMotion;
     document.documentElement.classList.toggle("calm", s.reducedMotion);
   }
@@ -503,6 +503,14 @@ export class Game {
       biome,
       this.phase === "flight",
     );
+    const batting = this.phase === "pitch" || (!!this.run && this.phase === "landed");
+    const flying = this.phase === "contact" || this.phase === "flight";
+    this.audio.scene(
+      this.ui.theme ?? (flying ? "flight" : batting ? "batting" : "ballpark"),
+      biome,
+      f && !f.done ? Math.hypot(f.vx, f.vy) : 0,
+      f?.combo ?? 0,
+    );
     this.engine.render(
       ms,
       this.time,
@@ -790,11 +798,8 @@ export class Game {
         // Runs keep the view clear. The place is named in the corner anyway.
         if (this.run) break;
         this.ui.place(e.index, e.index > this.progress.data.biomes);
-        this.audio.chime(
-          e.index > this.progress.data.biomes ? [67, 71, 74, 79, 83] : [74, 79],
-          0.08,
-          0.13,
-        );
+        if (e.index > this.progress.data.biomes) this.audio.discover();
+        else this.audio.chime([74, 79], 0.08, 0.13);
         break;
       case "pack": {
         const p = PACK[e.tier];

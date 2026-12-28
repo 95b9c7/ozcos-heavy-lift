@@ -26,7 +26,8 @@ import {
   nextMilestone,
   upcoming,
 } from "../state/progress";
-import { type Settings, exportSave, importSave } from "../state/save";
+import type { Theme } from "../audio/themes";
+import { type Settings, SWITCHES, type Switch, exportSave, importSave } from "../state/save";
 import { PACK_COLORS, PACK, type TierId } from "../config/packs";
 import { outfit } from "../sim/gear";
 import { packArt } from "./art";
@@ -180,6 +181,12 @@ export class UI {
     if (this.loot.opening.open) return this.el.opening;
     return this.panelOpen ? this.el.panel : null;
   }
+  /** Which arrangement of the soundtrack suits what is open. Null leaves it to the game. */
+  get theme(): Theme | null {
+    if (this.loot.opening.open) return "packs";
+    if (!this.panelOpen) return null;
+    return this.panelOpen === "packs" || this.panelOpen === "hall" ? this.panelOpen : "clubhouse";
+  }
   get busy(): boolean {
     return !!this.top;
   }
@@ -301,7 +308,7 @@ export class UI {
       case "induct":
         if (p.induct()) {
           this.confirming = "";
-          audio.record();
+          audio.induct();
           game.applySettings();
           this.close(true);
           game.home();
@@ -363,13 +370,7 @@ export class UI {
     if (t.name === "find") return void this.loot.input(t);
     const s = this.game.progress.data.settings;
     if (t.name === "music" || t.name === "sfx") s[t.name] = Number(t.value) / 100;
-    else if (
-      t.name === "haptics" ||
-      t.name === "reducedMotion" ||
-      t.name === "impactFrames" ||
-      t.name === "details"
-    )
-      s[t.name] = t.checked;
+    else if ((SWITCHES as readonly string[]).includes(t.name)) s[t.name as Switch] = t.checked;
     else return;
     this.game.applySettings();
     this.game.progress.commit();
@@ -903,8 +904,8 @@ export class UI {
   private settings(): string {
     const s = this.game.progress.data.settings;
     const slide = (n: "music" | "sfx", l: string) =>
-      `<label class="set"><span>${l}</span><input type="range" name="${n}" min="0" max="100" value="${Math.round(s[n] * 100)}"></label>`;
-    const tick = (n: "haptics" | "reducedMotion" | "impactFrames" | "details", l: string) =>
+      `<div class="set"><span>${l}</span><input type="range" name="${n}" min="0" max="100" aria-label="${l} volume" value="${Math.round(s[n] * 100)}"><input type="checkbox" name="${n}On" aria-label="${l} on" ${s[`${n}On`] ? "checked" : ""}></div>`;
+    const tick = (n: Switch, l: string) =>
       `<label class="set"><span>${l}</span><input type="checkbox" name="${n}" ${s[n] ? "checked" : ""}></label>`;
     const q = (["auto", "low", "medium", "high"] as const)
       .map(
@@ -912,7 +913,7 @@ export class UI {
           `<button data-a="quality" data-v="${v}" aria-pressed="${s.quality === v}">${v[0].toUpperCase() + v.slice(1)}</button>`,
       )
       .join("");
-    return `<div class="scroll">${this.paused ? `<button class="big" data-a="close" data-v="">Resume</button>${this.runs.leaveButtons()}` : ""}${slide("music", "Music")}${slide("sfx", "Sound effects")}${tick("haptics", "Vibration")}${tick("impactFrames", "Critical hit flashes")}${tick("reducedMotion", "Less motion, no flashes")}${tick("details", "Extra stats on results")}${this.paused || this.game.phase !== "home" ? "" : `<button class="big alt small preview" data-a="critical" data-v="">Preview a critical hit</button>`}
+    return `<div class="scroll">${this.paused ? `<button class="big" data-a="close" data-v="">Resume</button>${this.runs.leaveButtons()}` : ""}${slide("music", "Music")}${slide("sfx", "Effects")}${tick("adaptiveMusic", "Music follows the game")}${tick("haptics", "Vibration")}${tick("impactFrames", "Critical hit flashes")}${tick("reducedMotion", "Less motion, no flashes")}${tick("details", "Extra stats on results")}${this.paused || this.game.phase !== "home" ? "" : `<button class="big alt small preview" data-a="critical" data-v="">Preview a critical hit</button>`}
       <h3 class="sub">Graphics</h3><div class="seg" role="group" aria-label="Graphics quality">${q}</div>
       ${
         this.paused

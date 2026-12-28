@@ -33,6 +33,11 @@ const ASIDE = "going-yard/save.unreadable";
 export interface Settings {
   music: number;
   sfx: number;
+  /** Mutes, apart from the volumes so turning sound back on restores them. */
+  musicOn: boolean;
+  sfxOn: boolean;
+  /** Off plays the ballpark arrangement everywhere. */
+  adaptiveMusic: boolean;
   haptics: boolean;
   reducedMotion: boolean;
   /** Full-screen ink panels on critical hits. */
@@ -41,6 +46,17 @@ export interface Settings {
   /** Timing, launch and bounce figures on the results screen. */
   details: boolean;
 }
+/** The on/off settings. The settings screen and the loader both go by this list. */
+export const SWITCHES = [
+  "musicOn",
+  "sfxOn",
+  "adaptiveMusic",
+  "haptics",
+  "details",
+  "impactFrames",
+  "reducedMotion",
+] as const satisfies (keyof Settings)[];
+export type Switch = (typeof SWITCHES)[number];
 export interface LifetimeStats {
   attempts: number;
   misses: number;
@@ -201,6 +217,9 @@ export function newSave(): SaveData {
     settings: {
       music: 0.6,
       sfx: 0.9,
+      musicOn: true,
+      sfxOn: true,
+      adaptiveMusic: true,
       haptics: true,
       reducedMotion: false,
       impactFrames: true,
@@ -413,10 +432,7 @@ export function validate(raw: unknown): SaveData | null {
     const c = src.settings;
     s.settings.music = num(c.music, s.settings.music, 1);
     s.settings.sfx = num(c.sfx, s.settings.sfx, 1);
-    if (typeof c.haptics === "boolean") s.settings.haptics = c.haptics;
-    if (typeof c.details === "boolean") s.settings.details = c.details;
-    if (typeof c.impactFrames === "boolean") s.settings.impactFrames = c.impactFrames;
-    if (typeof c.reducedMotion === "boolean") s.settings.reducedMotion = c.reducedMotion;
+    for (const k of SWITCHES) if (typeof c[k] === "boolean") s.settings[k] = c[k];
     if (["auto", "low", "medium", "high"].includes(c.quality as string))
       s.settings.quality = c.quality as Settings["quality"];
   }
