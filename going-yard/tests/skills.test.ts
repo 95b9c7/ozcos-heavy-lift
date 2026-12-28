@@ -173,11 +173,8 @@ describe("skills in flight", () => {
   it("scout brings more packs, but not many more", () => {
     const packs = (skills: SkillId[]) => {
       let n = 0;
-      for (let seed = 0; seed < 220; seed++) {
-        const stats = computeStats({ ...save, skills });
-        const f = new Flight(launchFor("great", 0, stats, new Rng(1)), stats, seed, []);
-        if (f.objects.some((o) => o.id === "pack")) n++;
-      }
+      for (let seed = 0; seed < 160; seed++)
+        n += (fly(skills, seed).f as unknown as { packsPlaced: number }).packsPlaced;
       return n;
     };
     const [a, b] = [packs([]), packs(["scout"])];

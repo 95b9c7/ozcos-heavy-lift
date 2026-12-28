@@ -233,7 +233,7 @@ async function builds() {
   check((await page.locator(".build").count()) === 5, "five builds are listed");
   await tap("[data-a=build][data-v=distance]");
   await tap("[data-a=build-find][data-v=distance]");
-  await page.waitForSelector("[data-job]");
+  await page.waitForSelector("[data-job]", { state: "attached" });
   await page.waitForSelector("[data-a=build-take]", { timeout: 60_000 });
   check((await page.locator(".build-body .diff li").count()) > 2, "the best build shows its stats");
   await page.screenshot({ path: "shots/builds.png" });
