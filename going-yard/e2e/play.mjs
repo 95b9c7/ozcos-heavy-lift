@@ -370,7 +370,17 @@ async function career() {
     });
     check(!wide, `the ${v} tab fits the smallest phone`);
   }
-  await tap(".panel [data-a=play]");
+  await tap(".panel [data-a=close]");
+  await tap("[data-a=open][data-v=powers]");
+  await tap("[data-a=powers][data-v=skills]");
+  await tap("[data-a=skill][data-v=heavyImpact]");
+  await tap("[data-a=learn]");
+  await tap("[data-a=skill][data-v=shockwave]");
+  check(await page.isVisible("[data-a=learn]:not([disabled])"), "one skill opens the next");
+  check((await saved()).skills.join() === "heavyImpact", "and is saved");
+  await page.screenshot({ path: "shots/skills.png" });
+  await tap(".panel [data-a=close]");
+  await tap(".home [data-a=play]");
   check(await swing(page), "a hit");
   await page.waitForSelector(".sheet:not([hidden]) .xp", { timeout: 90_000 });
   check((await saved()).xp > s.xp, "earns Career XP");

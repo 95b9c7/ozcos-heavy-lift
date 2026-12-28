@@ -62,6 +62,9 @@ src/game.ts  connects them and owns the frame loop
   seed and its count of finished hits. Reloading or missing changes nothing. See `config/events.ts`.
 - **Career rank only goes up.** XP is separate from records and coins, and an induction leaves it alone.
   Every number is in `config/ranks.ts`.
+- **Skills are rules, not numbers.** `config/skills.ts` has the four trees and every figure they use;
+  `Flight` asks `knows(id)` or spends a limited `skill(id, most)`. Points come from Career XP and are never
+  stored. `npx tsx tools/skills.ts 40 35` measures each one.
 - **The ghost is a recording.** Eight positions a second, packed into a short string in the save. It is
   drawn beside the ball and never touches the simulation.
 - **Encounters are placed ahead of the ball.** Objects are seeded around the predicted landing area so
@@ -91,7 +94,7 @@ after the tenth induction last three swings.
 
 ## Builds
 
-Five saved outfits hold gear, looks and powers. `src/sim/advisor.ts` recommends gear by flying the
+Five saved outfits hold gear, looks, powers and skills. `src/sim/advisor.ts` recommends gear by flying the
 same simulated swings with each candidate outfit. It never looks at rarity. It works in slices of a
 few milliseconds, so the screen stays responsive. Cards used in a build cannot be dismantled.
 

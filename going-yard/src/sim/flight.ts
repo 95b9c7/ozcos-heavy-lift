@@ -9,6 +9,7 @@ import { clamp, lerp } from "../core/math";
 import { Rng, hash2 } from "../core/rng";
 import { type BiomeMix, biomeIndexAt, biomeMix, feetAt, xAtFeet } from "./distance";
 import type { Launch } from "./hitting";
+import { SK, type SkillId } from "../config/skills";
 import type { PlayerStats } from "./stats";
 import { groundY } from "./terrain";
 
@@ -62,6 +63,7 @@ export type FlightEvent =
   | { t: "biome"; index: number }
   | { t: "pack"; tier: TierId; x: number; y: number; z: number }
   | { t: "unique"; id: UniqueId }
+  | { t: "skill"; id: SkillId }
   | { t: "dive" }
   | { t: "stop" };
 
@@ -206,6 +208,11 @@ export class Flight {
   };
   private sinceBounce = 9;
   private grace = false;
+  /** Times each limited skill has fired this hit. */
+  private readonly fired: Partial<Record<SkillId, number>> = {};
+  private still = 0;
+  private burn = 0;
+  private readonly kinds = new Set<ObjectId>();
   private readonly mix: BiomeMix = { a: 0, b: 0, t: 0 };
 
   constructor(
@@ -232,8 +239,41 @@ export class Flight {
       if (this.has("thunder")) this.kick("thunder", 1.1);
       if (this.once("meteorBat")) this.meteor = true;
     }
+    if (launch.quality === "legendary" && this.skill("onTheNose", 1, this.charges < PB.maxCharges))
+      this.charges = PB.maxCharges;
+    if (launch.quality === "perfect" && this.skill("onTheNose", 1, this.charges < PB.maxCharges))
+      this.charges++;
     this.spawnAhead();
     this.direct();
+  }
+
+  private knows(id: SkillId): boolean {
+    return this.stats.skills.has(id);
+  }
+  /** Uses up one firing of a skill, if it is known, wanted and has any left. */
+  private skill(id: SkillId, most: number, when = true): boolean {
+    const n = this.fired[id] ?? 0;
+    if (!when || n >= most || !this.knows(id)) return false;
+    this.fired[id] = n + 1;
+    this.events.push({ t: "skill", id });
+    return true;
+  }
+  private charge(): void {
+    if (this.charges >= PB.maxCharges) return;
+    this.charges++;
+    this.events.push({ t: "charge" });
+  }
+  /** Absolute Focus: true while the game should slow down for the player. Physics is unaffected. */
+  get focused(): boolean {
+    return (
+      this.bounces < SK.focus.most &&
+      this.knows("focus") &&
+      this.charges > 0 &&
+      !this.rolling &&
+      !this.armed &&
+      this.vy < 0 &&
+      this.timeToGround() < SK.focus.time
+    );
   }
 
   private has(id: UniqueId): boolean {
@@ -285,11 +325,16 @@ export class Flight {
       return "power";
     }
     if (this.timeToGround() <= PB.window) {
-      if (!this.armed) this.sweet = this.timeToGround() <= PB.sweet;
+      if (!this.armed)
+        this.sweet = this.timeToGround() <= PB.sweet * (this.knows("sweetEye") ? SK.sweetEye : 1);
       this.armed = true;
       return "power";
     }
     if (this.timeToGround() < 0.9) {
+      if (!this.armed && this.skill("secondChance", 1)) {
+        this.armed = true;
+        return "power";
+      }
       this.lock = PB.lockout;
       this.events.push({ t: "tapMiss" });
       return "early";
@@ -391,8 +436,13 @@ export class Flight {
     biomeMix(this.x, this.mix);
     const { a, b, t } = this.mix;
     const dragScale = lerp(BIOMES[a].drag, BIOMES[b].drag, t);
-    const heavy = Math.max(0, this.time - P.heavyAfter);
-    const fatigue = Math.max(0, this.time - P.fatigueAfter) * 0.2 + heavy * heavy * 0.02;
+    const heavy = Math.max(0, this.tired - P.heavyAfter);
+    this.still = Math.max(0, this.still - dt);
+    if (this.burn > 0) {
+      this.burn -= dt;
+      this.vx += (SK.overdrive.push + this.ref * SK.overdrive.ref) * dt;
+    }
+    const fatigue = Math.max(0, this.tired - P.fatigueAfter) * 0.2 + heavy * heavy * 0.02;
 
     if (this.fx.rocket > 0) this.vx += (24 + this.ref * 0.4) * (1 + this.stats.boost) * dt;
 
@@ -403,7 +453,7 @@ export class Flight {
       const g = this.gravity();
       this.vy -= g * dt;
       this.vy += this.spin * P.lift * this.vx * Math.min(1, 40 / this.ref) * g * dt * 0.5;
-      this.spin *= 1 - 0.5 * dt;
+      this.spin *= 1 - (this.knows("backspin") ? SK.backspin : 0.5) * dt;
       this.vx -= this.vx * k * dt;
       this.vy -= this.vy * k * dt;
       const h = this.altitude;
@@ -449,6 +499,16 @@ export class Flight {
       this.land();
     } else if (this.y < floor) this.y = floor;
     this.progress();
+    if (
+      this.bounces > 0 &&
+      this.vx < this.ref * SK.comeback.below &&
+      this.skill("comeback", 1, this.vx > P.stopSpeed)
+    ) {
+      this.by = "ability";
+      this.airborne();
+      this.vx += SK.comeback.push + this.ref * SK.comeback.ref;
+      this.vy = Math.max(this.vy, SK.comeback.lift + this.ref * 0.03);
+    }
     if (this.rolling && this.vx < P.stopSpeed) this.settle();
   }
 
@@ -473,13 +533,21 @@ export class Flight {
   }
 
   private slip(): number {
-    return this.bounces === 0 && this.has("windbreaker") ? 0.75 : 1;
+    return (
+      (this.bounces === 0 && this.has("windbreaker") ? 0.75 : 1) *
+      (this.still > 0 ? SK.slipstream.drag : 1) *
+      (this.knows("thermals") && this.altitude > SK.thermals.above ? SK.thermals.drag : 1)
+    );
+  }
+  /** Seconds as the ball feels them. */
+  private get tired(): number {
+    return this.time - (this.knows("endless") ? SK.endless : 0);
   }
   private gravity(): number {
     const { a, b, t } = this.mix;
     return (
       P.gravity *
-      (1 + Math.max(0, this.time - P.heavyAfter) * P.heavyRate) *
+      (1 + Math.max(0, this.tired - P.heavyAfter) * P.heavyRate) *
       lerp(BIOMES[a].gravity, BIOMES[b].gravity, t) *
       this.stats.gravity *
       (a >= FAR ? this.stats.farGravity : 1) *
@@ -497,7 +565,9 @@ export class Flight {
 
   private roll(dt: number, fatigue: number): void {
     const s = SURFACES[this.surface()];
-    const roll = this.fx.ghost > 0 ? Math.min(s.roll, 5) : s.roll;
+    const roll =
+      (this.fx.ghost > 0 ? Math.min(s.roll, 5) : s.roll) /
+      (this.knows("longRoll") ? SK.longRoll : 1);
     const slope = groundY(this.x + 1, this.z) - groundY(this.x - 1, this.z);
     this.vx -= (roll / this.stats.roll + slope * 2 + fatigue * 8) * dt;
     this.vx -= (this.vx * P.rollLinear * (roll / 5) * dt) / Math.sqrt(this.stats.roll);
@@ -544,7 +614,7 @@ export class Flight {
     const impact = Math.max(-this.vy, 0);
     const save = this.stats.bounce;
     let e = s.e + (P.maxRestitution - s.e) * Math.min(0.9, save * 0.62);
-    let loss = s.loss / (1 + save * 1.6);
+    let loss = (s.loss / (1 + save * 1.6)) * (this.knows("elastic") ? SK.elastic : 1);
     if (this.fx.ghost > 0) {
       e = Math.max(e, 0.72);
       loss *= 0.4;
@@ -585,9 +655,20 @@ export class Flight {
       this.powerBounce(impact);
       power = true;
     } else {
-      this.vy = impact * e;
-      this.vx *= 1 - loss * clamp(0.35 + impact / 40, 0.35, 1);
+      const burst = this.bounces === 0 && this.skill("explosive", 1);
+      this.vy = burst
+        ? Math.max(impact * e, SK.explosive.lift + this.ref * SK.explosive.ref)
+        : impact * e;
+      if (!burst) this.vx *= 1 - loss * clamp(0.35 + impact / 40, 0.35, 1);
     }
+    if (impact > SK.crater.from && this.skill("crater", SK.crater.most))
+      this.vx += SK.crater.push + this.ref * SK.crater.ref;
+    if (
+      this.vy < P.minBounceSpeed &&
+      this.vx > SK.skipper.from &&
+      this.skill("skipper", SK.skipper.most)
+    )
+      this.vy = SK.skipper.up + this.ref * SK.skipper.ref;
     const sweet = this.sweet && this.by === "power";
     this.armed = this.sweet = false;
     this.bounces++;
@@ -618,17 +699,49 @@ export class Flight {
   }
 
   private powerBounce(impact: number): void {
+    const last = this.charges === 1 && this.skill("clutch", 1);
     this.charges--;
     this.powerBounces++;
-    const z = this.zest() * (this.event === "supercharged" ? ER.supercharged.power : 1);
+    const z =
+      this.zest() *
+      (last ? SK.clutch : 1) *
+      (this.event === "supercharged" ? ER.supercharged.power : 1);
     this.vy = Math.max(9, impact * lerp(0.74, PB.restitution, Math.min(1.15, z)));
     this.vx = this.vx * (1 + 0.04 * z) + (2 + this.ref * 0.03) * z;
     if (this.sweet) {
       this.sweetBounces++;
       this.vx *= 1 + PB.sweetSpeed;
+      if (this.launch.crit && this.skill("critChain", SK.critChain)) this.charge();
     }
     this.airborne();
     this.addCombo(this.sweet ? 3 : 2);
+    if (this.knows("shockwave")) {
+      let n = 0;
+      for (const o of this.objects) {
+        const role = objectDef(o.id).role;
+        if (o.hit || o.id === "fence" || (role !== "smash" && role !== "block")) continue;
+        if (o.x < this.x - 2 || o.x > this.x + SK.shockwave.reach || o.y > 14) continue;
+        if (n++ === 0) this.events.push({ t: "skill", id: "shockwave" });
+        this.shatter(o);
+        if (n >= SK.shockwave.most) break;
+      }
+    }
+  }
+
+  /** Breaks something from a distance. */
+  private shatter(o: WorldObject): void {
+    o.hit = o.gone = true;
+    this.touched[o.id] = (this.touched[o.id] ?? 0) + 1;
+    this.interactions++;
+    this.smashed();
+    const { x, y, z, id, biome } = o;
+    const { label } = objectDef(id);
+    this.events.push({ t: "touch", id, x, y, z, label, good: true, smashed: true, biome });
+  }
+  private smashed(): void {
+    this.smashes++;
+    this.addCombo(1);
+    if (this.smashes % SK.chain.every === 0 && this.skill("chain", SK.chain.most)) this.charge();
   }
 
   private addCombo(n: number): void {
@@ -636,6 +749,16 @@ export class Flight {
     this.combo += n;
     this.maxCombo = Math.max(this.maxCombo, this.combo);
     this.events.push({ t: "combo", count: this.combo });
+    const ten = SK.goldenCombo.every;
+    if (
+      Math.floor(this.combo / ten) > Math.floor((this.combo - n) / ten) &&
+      this.skill("goldenCombo", SK.goldenCombo.most)
+    ) {
+      this.gems++;
+      this.coinFt = Math.max(this.coinFt, this.feet);
+    }
+    if (this.combo >= SK.overdrive.at && this.skill("overdrive", 1))
+      this.burn = SK.overdrive.seconds;
     if (Math.floor(this.combo / PB.comboPerRefill) > before && this.charges < PB.maxCharges) {
       this.charges++;
       this.events.push({ t: "charge" });
@@ -650,6 +773,7 @@ export class Flight {
     const dy = this.y - py;
     const dz = this.z - pz;
     const magnet = this.fx.magnet > 0;
+    const sense = this.knows("treasure");
     for (const o of this.objects) {
       o.born += dt;
       o.x += o.vx * dt;
@@ -658,11 +782,11 @@ export class Flight {
       if (far > 45 || far < -45) continue;
       const d = objectDef(o.id);
       if (d.role === "patch") continue;
-      if (d.role === "pickup" && magnet) {
+      if (d.role === "pickup" && (magnet || sense)) {
         const rx = this.x - o.x;
         const ry = this.y - o.y;
         const rz = this.z - o.z;
-        if (Math.hypot(rx, ry, rz) < 34) {
+        if (Math.hypot(rx, ry, rz) < (magnet ? 34 : o.id === "orb" ? 0 : SK.treasure)) {
           const pull = 1 - Math.exp(-14 * dt);
           o.x += rx * pull + this.vx * dt;
           o.y += ry * pull;
@@ -699,11 +823,19 @@ export class Flight {
     }
 
     if (d.role === "pickup") {
-      if (o.id === "orb") this.trigger(this.rng.pick(FREE_ORBS), true);
-      else {
+      if (o.id === "orb") {
+        const first = this.rng.pick(FREE_ORBS);
+        this.trigger(first, true);
+        if (this.knows("doubleOrb"))
+          this.trigger(FREE_ORBS[(FREE_ORBS.indexOf(first) + 1) % FREE_ORBS.length], true);
+      } else {
         const worth = o.id === "gem" ? 8 : 1;
-        if (o.id === "gem") this.gems++;
-        else this.coins++;
+        if (o.id === "gem") this.gems += this.skill("motherlode", 1) ? 1 + SK.motherlode : 1;
+        else {
+          this.coins++;
+          if (this.coins % SK.collector.coins === 0 && this.skill("collector", SK.collector.most))
+            this.charge();
+        }
         this.coinFt = Math.max(this.coinFt, feetAt(o.x));
         if (worth > 1) this.addCombo(1);
       }
@@ -752,12 +884,23 @@ export class Flight {
           if (this.event === "ufo" && o.id === "ufo")
             this.vx += (ER.ufo.push + r * ER.ufo.pushRef) * this.fresh;
       }
+      if (this.knows("slipstream")) this.still = SK.slipstream.seconds;
+      this.kinds.add(o.id);
+      if (this.kinds.size >= SK.grandSlam.kinds && this.skill("grandSlam", 1)) {
+        this.vx += SK.grandSlam.push + this.ref * SK.grandSlam.ref;
+        this.vy = Math.max(this.vy, 0) + SK.grandSlam.lift + this.ref * 0.04;
+      }
       this.addCombo(1);
       this.direct();
+    } else if (d.role === "block" && o.id !== "fence" && this.skill("wrecker", SK.wrecker)) {
+      this.shatter(o);
+      return;
     } else {
       // A big enough hit barely notices what it breaks. Nothing ever turns the ball around.
       const heft = clamp(this.vx / 160, 0, 0.6);
-      const keep = 1 - (1 - (d.keep ?? 1)) * (1 - this.stats.tough);
+      const was = this.vx;
+      const heavyBall = d.role === "smash" && this.knows("heavyImpact");
+      const keep = heavyBall ? 1 : 1 - (1 - (d.keep ?? 1)) * (1 - this.stats.tough);
       this.vx *= keep + (1 - keep) * heft;
       smashed = d.role === "smash" || this.vx > 26;
       if (o.id === "fence" && this.vx < 9) {
@@ -768,8 +911,9 @@ export class Flight {
         good = false;
         o.hit = this.vx < P.stopSpeed;
       } else if (d.role === "smash") {
-        this.smashes++;
-        this.addCombo(1);
+        this.smashed();
+        if (this.skill("heavyImpact", SK.heavyImpact.most))
+          this.vx += SK.heavyImpact.push + this.ref * SK.heavyImpact.ref;
         if (this.vy < 0 && !this.rolling) this.vy *= 0.8;
         if (this.event === "meteor" && o.id === "asteroid") {
           const m = ER.meteor;
@@ -784,7 +928,10 @@ export class Flight {
         good = false;
         this.airborne();
         this.vy = Math.max(5, Math.abs(this.vy) * 0.55);
-        if (this.combo > 0) {
+        if (this.knows("recovery")) {
+          this.vx += (was - this.vx) * SK.recovery;
+          this.skill("recovery", 99);
+        } else if (this.combo > 0) {
           this.events.push({ t: "comboBreak", count: this.combo });
           this.combo = Math.floor(this.combo / 2);
         }
@@ -935,7 +1082,9 @@ export class Flight {
       fate < 0.4 + luck * 0.8
         ? GOOD_LANDING
         : fate < 0.4 + luck * 0.8 + 0.2 * (1 - luck)
-          ? BAD_LANDING
+          ? this.knows("lucky")
+            ? null
+            : BAD_LANDING
           : null;
     this.clearAround(land[0], 9);
     if (table && Math.abs(land[0] - 92) > 10)
@@ -977,7 +1126,12 @@ export class Flight {
   /** Now and then a pack drifts onto the ball's path, so finding one never needs extra control. */
   private placePack(path: readonly [number, number][], start: number): void {
     const rng = this.packRng;
-    if (this.rules.noPacks || this.packsPlaced >= PICKUP.most || !rng.chance(PICKUP.chance)) return;
+    if (
+      this.rules.noPacks ||
+      this.packsPlaced >= PICKUP.most ||
+      !rng.chance(PICKUP.chance * (this.knows("scout") ? SK.scout : 1))
+    )
+      return;
     const p = path[start + Math.floor((path.length - start) * rng.range(0.1, 0.6))];
     if (!p || p[1] < 5) return;
     this.packsPlaced++;

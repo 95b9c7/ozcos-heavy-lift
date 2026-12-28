@@ -1,6 +1,7 @@
 import { PHYSICS, TIMING } from "../config/balance";
 import { clamp, lerp } from "../core/math";
 import type { Rng } from "../core/rng";
+import { SK } from "../config/skills";
 import type { PlayerStats } from "./stats";
 
 export type Quality =
@@ -131,12 +132,14 @@ export function launchFor(quality: Quality, error: number, s: PlayerStats, rng: 
   const q = QUALITY[quality];
   const eagle = s.uniques.has("hawkeye") && (quality === "perfect" || quality === "legendary");
   const crit = rng.chance(Math.min(0.95, s.crit * q.crit * (eagle ? 2 : 1)));
-  const raw = q.angle + clamp(rng.gauss(), -2, 2) * q.spread;
+  const steady = s.skills.has("steady") && (quality === "early" || quality === "late");
+  const power = quality === "good" && s.skills.has("solid") ? Math.max(q.power, SK.solid) : q.power;
+  const raw = (steady ? SK.steady : q.angle) + clamp(rng.gauss(), -2, 2) * q.spread;
   const angle = lerp(raw, IDEAL_ANGLE, s.control);
   return {
     quality,
     crit,
-    speed: PHYSICS.baseLaunchSpeed * q.power * s.power * (crit ? 1 + s.critPower : 1),
+    speed: PHYSICS.baseLaunchSpeed * power * s.power * (crit ? 1 + s.critPower : 1),
     angle: (clamp(angle, 8, 72) * Math.PI) / 180,
     side: clamp(error * 22, -4, 4) * (1 - s.control * 0.6),
     spin: q.spin,

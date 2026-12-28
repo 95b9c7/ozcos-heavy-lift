@@ -3,6 +3,7 @@ import { ABILITY } from "../config/abilities";
 import { BUILD_NAME, type GoalId } from "../config/builds";
 import { SLOTS, type Slot } from "../config/equipment";
 import { resolve } from "../sim/gear";
+import { legal, skillPoints } from "../config/skills";
 import type { Build, SaveData } from "./save";
 
 /** Saved outfits. Like the loot functions, each applies a whole change or none of it. */
@@ -40,7 +41,9 @@ export const isOn = (s: SaveData, b: Build): boolean => {
     !o.missing.length &&
     SLOTS.every(({ id }) => s.equipped[id] === o.gear[id]) &&
     o.powers.length === s.loadout.length &&
-    o.powers.every((p) => s.loadout.includes(p))
+    o.powers.every((p) => s.loadout.includes(p)) &&
+    (!b.skills ||
+      (b.skills.length === s.skills.length && b.skills.every((x) => s.skills.includes(x))))
   );
 };
 export function putOn(s: SaveData, goal: GoalId): boolean {
@@ -49,6 +52,7 @@ export function putOn(s: SaveData, goal: GoalId): boolean {
   const o = outfitOf(s, b);
   s.equipped = o.gear;
   if (o.powers.length) s.loadout = [...o.powers];
+  if (b.skills) s.skills = legal(b.skills, skillPoints(s.xp));
   for (const g of s.loot.items)
     if (g.fresh && s.equipped[resolve(s.loot.items, g.id)!.def.slot] === g.id) delete g.fresh;
   return true;
@@ -64,6 +68,7 @@ export function keep(
   const b = buildOf(s, goal);
   b.gear = { ...gear };
   b.powers = [...powers];
+  b.skills = [...s.skills];
   return true;
 }
 export function rename(s: SaveData, goal: GoalId, name: string): boolean {

@@ -11,7 +11,7 @@ import type { SaveData } from "../state/save";
 import { icon } from "./icons";
 
 type Shown = {
-  key: Exclude<keyof PlayerStats, "uniques">;
+  key: Exclude<keyof PlayerStats, "uniques" | "skills">;
   name: string;
   as: "times" | "share" | "count";
 };
@@ -180,7 +180,7 @@ export class BuildsUI {
             : ""
       }</div>${b.gear ? this.strip(b.gear) : ""}${open ? this.detail(g.id) : ""}</li>`;
     }).join("");
-    return `<div class="scroll"><p class="lead">Five outfits to save: gear, looks and powers. Open one to fill it, or let the game test what you own.</p><ul class="builds">${rows}</ul></div>`;
+    return `<div class="scroll"><p class="lead">Five outfits to save: gear, looks, powers and skills. Open one to fill it, or let the game test what you own.</p><ul class="builds">${rows}</ul></div>`;
   }
 
   private strip(gear: Record<Slot, string>): string {
@@ -205,7 +205,7 @@ export class BuildsUI {
       : "";
     return `<div class="build-body">${name}${
       b.gear
-        ? `<h4>If you wear it now</h4>${diff ? `<ul class="diff">${diff}</ul>` : "<p>Same stats as what you have on.</p>"}<p>Powers: ${o.powers.map((p) => ABILITY[p].name).join(", ") || "none saved"}</p>${o.missing.length ? `<p class="need">${o.missing.length} saved ${o.missing.length === 1 ? "piece is" : "pieces are"} gone. You'll keep what's on in ${o.missing.length === 1 ? "that slot" : "those slots"}.</p>` : ""}`
+        ? `<h4>If you wear it now</h4>${diff ? `<ul class="diff">${diff}</ul>` : "<p>Same stats as what you have on.</p>"}<p>Powers: ${o.powers.map((p) => ABILITY[p].name).join(", ") || "none saved"}${b.skills ? `. Skills: ${b.skills.length || "none"}` : ""}</p>${o.missing.length ? `<p class="need">${o.missing.length} saved ${o.missing.length === 1 ? "piece is" : "pieces are"} gone. You'll keep what's on in ${o.missing.length === 1 ? "that slot" : "those slots"}.</p>` : ""}`
         : "<p>Nothing saved here yet.</p>"
     }<button class="big small" data-a="build-find" data-v="${goal}">Find my best gear</button>
       <div class="two"><button class="big alt small" data-a="build-save" data-v="${goal}">Save outfit</button><button class="big alt small" data-a="build-name" data-v="${goal}">Rename</button></div></div>`;

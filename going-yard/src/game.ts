@@ -4,6 +4,7 @@ import { PHYSICS, POWER_BOUNCE, TIMING } from "./config/balance";
 import { BIOMES } from "./config/biomes";
 import { GEAR, UNIQUES } from "./config/cards";
 import { EVENT, type EventId } from "./config/events";
+import { SK, SKILL, TREE } from "./config/skills";
 import { PACK, PACK_COLORS, tierRank } from "./config/packs";
 import { SURFACES, objectDef } from "./config/objects";
 import { GameAudio } from "./audio/audio";
@@ -133,7 +134,7 @@ export class Game {
     this.paused = v;
     this.last = 0;
   }
-  private buzz(pattern: number | number[]): void {
+  buzz(pattern: number | number[]): void {
     if (this.progress.data.settings.haptics) navigator.vibrate?.(pattern);
   }
 
@@ -290,7 +291,7 @@ export class Game {
       this.clock = -0.9;
       return;
     }
-    this.progress.recordMiss();
+    this.progress.recordMiss(this.swung);
     this.audio.strike();
     if (this.swung) this.audio.aww();
     this.ui.strike(this.swung ? (this.error < 0 ? "Too early" : "Too late") : "Tap to swing");
@@ -523,6 +524,8 @@ export class Game {
         this.engine.rig.set("follow", this.subject);
       if (s.t > s.hold + s.out) this.slowMo = null;
     }
+    // Never slower than about half, so it reads as focus and not as a stall.
+    if (this.phase === "flight" && this.flight?.focused) scale *= SK.focus.slow;
     this.timeScale = scale;
     const dt = real * scale;
     this.update(dt, real);
@@ -899,6 +902,27 @@ export class Game {
         );
         if (e.id !== "rubber") rig.shake(0.25);
         this.buzz(25);
+        break;
+      }
+      case "skill": {
+        const d = SKILL[e.id];
+        const { hex, color } = TREE[d.tree];
+        // The ones that fire often speak through their effect alone.
+        const loud = !["heavyImpact", "recovery", "goldenCombo"].includes(e.id);
+        if (loud) this.ui.pop(d.name, "ability", color);
+        fx.shockwave(f.x + f.vx * 0.06, f.y, f.z, loud ? 8 : 4, hex, d.tree === "power", 0.5);
+        fx.burst(
+          f.x,
+          f.y,
+          f.z,
+          { n: loud ? 28 : 10, color: [hex, 0xffffff], speed: 11, size: 0.3, gravity: 0 },
+          f.vx,
+        );
+        if (e.id === "overdrive" || e.id === "grandSlam" || e.id === "comeback") {
+          this.audio.boost();
+          rig.shake(0.3);
+          this.buzz(30);
+        }
         break;
       }
       case "roll":

@@ -2,6 +2,7 @@ import { ECONOMY as E, PRESTIGE, costAt } from "../config/balance";
 import { BIOMES } from "../config/biomes";
 import { type ItemDef, RARITY } from "../config/equipment";
 import { EVENT_RULES } from "../config/events";
+import { SK } from "../config/skills";
 import type { UpgradeDef } from "../config/upgrades";
 import type { Flight } from "./flight";
 import { type Pitch, QUALITY } from "./hitting";
@@ -37,7 +38,7 @@ export function payout(
   const q = QUALITY[f.launch.quality];
   add(`${q.label.replace(/!/g, "")} contact`, base * (q.pay - 1));
   if (f.launch.crit) add("Critical hit", base * 0.2);
-  add(`${pitch.name} bonus`, base * pitch.bonus);
+  add(`${pitch.name} bonus`, base * pitch.bonus * (f.stats.skills.has("reader") ? SK.reader : 1));
   // Pickups scale with how far out they were found, so they matter at every stage.
   const pick = f.stats.pickups * payoutFor(Math.max(f.coinFt, Math.min(ft, 400)));
   add(`${f.coins} ${f.coins === 1 ? "coin" : "coins"}`, f.coins * Math.max(2, pick * E.coinShare));
@@ -58,11 +59,15 @@ export function payout(
   for (let i = seenBiomes + 1; i <= f.furthestBiome; i++)
     found += payoutFor(BIOMES[i].ft) * E.discoveryShare;
   add("New places", found);
-  if (f.stats.uniques.has("goldrush") && bestFt > 0 && ft > bestFt)
-    add("Gold Rush", lines.reduce((s, l) => s + l.amount, 0) * 0.3);
+  const so = () => lines.reduce((s, l) => s + l.amount, 0);
+  if (f.stats.skills.has("rainCheck") && bestFt > 0 && ft < bestFt * SK.rainCheck.below)
+    add("Rain Check", so() * SK.rainCheck.pay);
+  if (f.stats.skills.has("journey"))
+    add("Golden Journey", so() * Math.min(SK.journey.most, f.furthestBiome) * SK.journey.each);
+  if (f.stats.uniques.has("goldrush") && bestFt > 0 && ft > bestFt) add("Gold Rush", so() * 0.3);
 
   const comboMultiplier = 1 + Math.min(E.comboCap, f.maxCombo) * E.comboStep;
-  const subtotal = lines.reduce((s, l) => s + l.amount, 0);
+  const subtotal = so();
   const total = Math.floor(subtotal * comboMultiplier * f.stats.earn * (f.doubled ? 2 : 1));
   return { lines, comboMultiplier, earnMultiplier: f.stats.earn, doubled: f.doubled, total };
 }

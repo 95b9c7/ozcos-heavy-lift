@@ -31,6 +31,7 @@ export function rankProgress(xp: number): number {
   return next ? (xp - RANKS[n].xp) / (next.xp - RANKS[n].xp) : 1;
 }
 const prizes = (r: RankDef): string[] => [
+  ...(r.xp ? [`${icon("powers")}<span><b>2</b> skill points</span>`] : []),
   ...(r.item
     ? [`${icon("gear")}<span><b>${ITEM[r.item].name}</b>, only from this rank</span>`]
     : []),

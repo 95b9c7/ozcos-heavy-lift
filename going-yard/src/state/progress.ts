@@ -11,6 +11,7 @@ import type { Pitch } from "../sim/hitting";
 import type { Ghost } from "../sim/ghost";
 import { type PlayerStats, computeStats } from "../sim/stats";
 import { PACKS, type TierId } from "../config/packs";
+import { type SkillId, SKILL, blocked, legal, skillPoints, spent } from "../config/skills";
 import { XP, rankAt } from "../config/ranks";
 import { outfit } from "../sim/gear";
 import { type XpLine, hitXp, total } from "../sim/xp";
@@ -192,8 +193,36 @@ export class Progress {
     return true;
   }
 
+  // Skills
+  get skillPoints(): number {
+    return skillPoints(this.data.xp) - spent(this.data.skills);
+  }
+  /** Whether any skill could be learned right now. */
+  get canLearn(): boolean {
+    const { skills, xp } = this.data;
+    return (Object.keys(SKILL) as SkillId[]).some(
+      (id) => !skills.includes(id) && !blocked(skills, id, skillPoints(xp)),
+    );
+  }
+  learn(id: SkillId): boolean {
+    const { skills, xp } = this.data;
+    if (skills.includes(id) || blocked(skills, id, skillPoints(xp))) return false;
+    skills.push(id);
+    this.commit();
+    return true;
+  }
+  /** Unlearns a skill and whatever stood on it. Points come straight back. */
+  forget(ids: readonly SkillId[]): void {
+    this.data.skills = legal(
+      this.data.skills.filter((s) => !ids.includes(s)),
+      skillPoints(this.data.xp),
+    );
+    this.commit();
+  }
+
   // Attempts
-  recordMiss(): void {
+  recordMiss(swung = true): void {
+    if (swung) this.data.streak = 0;
     this.data.stats.misses++;
   }
   settle(f: Flight, pitch: Pitch, topMph: number, ghost?: Ghost): AttemptResult {
@@ -218,6 +247,7 @@ export class Progress {
     if (ghost && ft > (d.ghost?.ft ?? 0)) d.ghost = ghost;
     if (f.launch.quality === "perfect") s.perfects++;
     if (f.launch.quality === "legendary") s.legendaries++;
+    d.streak = ["great", "perfect", "legendary"].includes(f.launch.quality) ? d.streak + 1 : 0;
     if (homeRun) s.homeRuns++;
     if (f.launch.crit) s.crits++;
     s.smashes += f.smashes;
@@ -329,6 +359,8 @@ export class Progress {
       events: old.events,
       xp: old.xp + XP.induction,
       rankSeen: old.rankSeen,
+      skills: old.skills,
+      streak: old.streak,
       bats: old.bats,
       powers: old.powers,
       savedAt: 0,

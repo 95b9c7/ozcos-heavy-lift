@@ -1763,3 +1763,149 @@ svg.path .rival-end {
     display: none;
   }
 }
+
+/* Skill trees */
+.trees {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.trees button {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  position: relative;
+  padding: 7px 2px 6px;
+  border-radius: 12px;
+  border: 3px solid var(--ink);
+  background: var(--paper);
+  color: var(--t);
+  font: 400 14px/1.1 var(--display);
+}
+.trees .ic {
+  width: 23px;
+  height: 23px;
+}
+.trees b {
+  position: absolute;
+  top: 3px;
+  right: 6px;
+  font-size: 14px;
+  color: var(--ink);
+}
+.trees [aria-pressed="true"] {
+  background: var(--t);
+  color: #fff;
+}
+.trees [aria-pressed="true"] b {
+  color: #fff;
+}
+.points {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-weight: 700;
+}
+.points b {
+  font: 400 27px/1 var(--display);
+}
+.points span {
+  margin-left: auto;
+  font-weight: 400;
+  font-size: 15px;
+  text-align: right;
+}
+.tree {
+  position: relative;
+  height: 310px;
+  margin: 6px 0;
+}
+.tree > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.tree > svg path {
+  fill: none;
+  stroke: #1b203638;
+  stroke-width: 5px;
+  vector-effect: non-scaling-stroke;
+}
+.tree > svg path.open {
+  stroke: #1b2036;
+  stroke-dasharray: 5 6;
+}
+.tree > svg path.on {
+  stroke: var(--t);
+  stroke-width: 7px;
+}
+.node {
+  position: absolute;
+  width: 58px;
+  height: 58px;
+  margin: -29px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 3px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+}
+.node .ic {
+  width: 30px;
+  height: 30px;
+}
+.node.sig {
+  width: 68px;
+  height: 68px;
+  margin: -34px;
+  border-radius: 19px;
+}
+.node.shut {
+  background: #c9c2d6;
+  color: #6b6580;
+}
+.node.on {
+  background: var(--t);
+  color: #fff;
+}
+.node[aria-pressed="true"] {
+  outline: 4px solid var(--gold);
+  outline-offset: 2px;
+}
+.skill {
+  display: grid;
+  gap: 7px;
+  background: var(--paper);
+  border: 3px solid var(--ink);
+  border-radius: 16px;
+  padding: 11px 13px;
+  margin-bottom: calc(var(--bot) + 4px);
+}
+.skill h3 {
+  font: 400 22px/1 var(--display);
+}
+.skill small {
+  margin-left: 8px;
+  font: 700 14px/1 var(--body, inherit);
+  color: var(--t);
+}
+.skill p {
+  min-height: 3em;
+  line-height: 1.25;
+}
+
+@media (max-width: 350px) {
+  .trees button {
+    font-size: 12.5px;
+  }
+}
+@media (max-height: 640px) {
+  .tree {
+    height: 260px;
+  }
+  .skill p {
+    min-height: 0;
+  }
+}

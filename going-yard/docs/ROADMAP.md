@@ -216,7 +216,7 @@ ones most worth checking by hand.
 - [x] Lifetime statistics: 38 figures in five groups
 - [x] Save version 5. Older saves start at a rank estimated from what they had already done
 - [x] Debug: grant XP, set a rank. `npx tsx tools/ranks.ts regular 120` for pacing
-- [ ] Four skill trees, with points from career rank
+- [x] Four skill trees, with points from career rank
 - [ ] Stadiums, starting with the High School field at rank 2
 - [ ] Career challenges from Minor League
 
@@ -235,6 +235,26 @@ that retire at every chance:
 
 The top three ranks were not simulated. The ladder lists only rewards that exist. Trees, stadiums and
 challenges join it as they are built.
+
+### Skill trees
+
+36 skills in four trees of nine. Career XP gives 27 points in all: two for each promotion and one halfway
+to the next. Everything costs 44, so nobody has the lot. Points are worked out from XP and never stored,
+and skills can be swapped for free between hits, so there is nothing to regret or to farm.
+
+Every skill is a rule and not a second copy of an upgrade, and those that push the ball have a limit per
+hit. Measured with `npx tsx tools/skills.ts 36 <career length> trees`, against the same hits without:
+
+| Swings into a career | Points by then | Ground, two strongest trees | Ground, Precision and Fortune |
+| -------------------- | -------------- | --------------------------- | ----------------------------- |
+| 12                   | 4              | x1.16 to x1.28              | x1.08                         |
+| 35                   | 9              | x1.16 to x1.19              | x1.07                         |
+| 100                  | 15             | x1.23                       | x1.03                         |
+
+Precision looks weak here because bots tap with fixed skill. Its best skills (Absolute Focus, Second
+Chance, Sweet Eye) help a person's timing, which a bot can't show. Skills are not used in the modes that
+lend everyone the same gear. The balance bots play without skills, so careers in the tables above are the
+slow case.
 
 ## Soundtrack: "Out of the Park"
 
@@ -278,6 +298,7 @@ None of this has been done. Use one recent iPhone (Safari) and one mid-range And
 - [ ] Music carries on without a stumble through a long flight, and does not drain or heat the phone
 - [ ] The ghost is easy to tell from the ball, and event banners don't distract from the pitch
 - [ ] The promotion screen appears at a good moment and doesn't interrupt a quick "Again"
+- [ ] Absolute Focus slows time gently and does not feel like a stutter
 - [ ] Vibration on Android. iPhones have none in Safari
 - [ ] Finding a build finishes within about ten seconds and the screen keeps moving
 - [ ] Target Practice: the drop feels fair, and the ring is easy to follow

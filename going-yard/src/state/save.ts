@@ -23,6 +23,7 @@ import { PRESTIGE } from "../config/balance";
 import { BUILD_NAME, GOALS, type GoalId } from "../config/builds";
 import { UPGRADES, type UpgradeId } from "../config/upgrades";
 import { RANKS, XP } from "../config/ranks";
+import { type SkillId, legal, skillPoints } from "../config/skills";
 import type { GearItem } from "../sim/gear";
 import { type Ghost, readGhost } from "../sim/ghost";
 import { EVENT, type EventId } from "../config/events";
@@ -122,6 +123,8 @@ export interface Build {
   /** References as in `equipped`. Null until something has been saved. */
   gear: Record<Slot, string> | null;
   powers: AbilityId[];
+  /** Null when the build leaves skills alone. */
+  skills: SkillId[] | null;
 }
 export interface ModesSave {
   /** Best score in each mode. For Trick Shot, sets cleared. */
@@ -157,6 +160,10 @@ export interface SaveData {
   xp: number;
   /** The highest rank already celebrated, counted from 1. */
   rankSeen: number;
+  /** Learned skills, in an order that can be learned. They can be changed at any time, for free. */
+  skills: SkillId[];
+  /** Great or better swings in a row, for Perfect Rhythm. */
+  streak: number;
   /** Classic hits with each bat, by its definition, and uses of each power. Never reset. */
   bats: Record<string, number>;
   powers: Partial<Record<AbilityId, number>>;
@@ -204,7 +211,7 @@ export const newModes = (): ModesSave => ({
   dailies: 0,
 });
 export const newBuilds = (): Build[] =>
-  GOALS.map((g) => ({ goal: g.id, name: g.name, gear: null, powers: [] }));
+  GOALS.map((g) => ({ goal: g.id, name: g.name, gear: null, powers: [], skills: null }));
 
 export function newSave(): SaveData {
   return {
@@ -243,6 +250,8 @@ export function newSave(): SaveData {
     },
     xp: 0,
     rankSeen: 1,
+    skills: [],
+    streak: 0,
     bats: {},
     powers: {},
     settings: {
@@ -409,6 +418,8 @@ function validateBuilds(raw: unknown): Build[] {
     if (!isObj(r)) continue;
     if (typeof r.name === "string" && r.name.trim()) b.name = r.name.trim().slice(0, BUILD_NAME);
     b.powers = abilityList(r.powers);
+    // Points are checked when the build is put on.
+    if (Array.isArray(r.skills)) b.skills = legal(r.skills, Infinity);
     if (!isObj(r.gear)) continue;
     const gear = { ...STARTERS };
     for (const slot of Object.keys(STARTERS) as Slot[]) {
@@ -494,6 +505,8 @@ export function validate(raw: unknown): SaveData | null {
       s.stats[k] = num(src.stats[k], 0);
   s.xp = whole(src.xp, 0, 1e12);
   s.rankSeen = Math.min(RANKS.length, Math.max(1, whole(src.rankSeen, 1)));
+  if (Array.isArray(src.skills)) s.skills = legal(src.skills, skillPoints(s.xp));
+  s.streak = whole(src.streak, 0, 99);
   if (isObj(src.bats))
     for (const [id, n] of Object.entries(src.bats))
       if ((ITEM[id] ?? CARD[id])?.slot === "bat") s.bats[id] = whole(n);

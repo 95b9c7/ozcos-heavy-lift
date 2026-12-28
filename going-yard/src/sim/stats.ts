@@ -1,5 +1,6 @@
 import { PRESTIGE, SOFT, ringWeight, soften } from "../config/balance";
 import type { UniqueId } from "../config/cards";
+import { SK, type SkillId } from "../config/skills";
 import type { StatKey } from "../config/equipment";
 import { PAGE_EARN, pagesDone } from "../config/packs";
 import { UPGRADE, type UpgradeId } from "../config/upgrades";
@@ -38,23 +39,32 @@ export interface PlayerStats {
   farGravity: number;
   /** Special abilities of worn legendary and mythic gear. */
   uniques: ReadonlySet<UniqueId>;
+  /** Skills learned. */
+  skills: ReadonlySet<SkillId>;
 }
 
-export type Loadout = Pick<SaveData, "upgrades" | "equipped" | "rings" | "loot">;
+export type Loadout = Pick<SaveData, "upgrades" | "equipped" | "rings" | "loot"> &
+  Partial<Pick<SaveData, "skills" | "streak">>;
 
 export function computeStats(save: Loadout): PlayerStats {
   const up = (id: UpgradeId) => UPGRADE[id].value(save.upgrades[id] ?? 0);
   const worn = wornGear(save.equipped, save.loot.items);
+  const skills = new Set(save.skills);
+  const rhythm = skills.has("rhythm")
+    ? 1 + Math.min(SK.rhythm.most, save.streak ?? 0) * SK.rhythm.step
+    : 1;
   const gear = (k: StatKey) => (worn.shop[k] ?? 0) + (worn.pack[k] ?? 0);
   return {
-    power: soften(
-      (1 + up("strength")) *
-        (1 + up("batSpeed")) *
-        (1 + gear("power")) *
-        (1 + gear("batSpeed")) *
-        (1 + ringWeight(save.rings) * PRESTIGE.powerPerRing),
-      SOFT.power,
-    ),
+    power:
+      rhythm *
+      soften(
+        (1 + up("strength")) *
+          (1 + up("batSpeed")) *
+          (1 + gear("power")) *
+          (1 + gear("batSpeed")) *
+          (1 + ringWeight(save.rings) * PRESTIGE.powerPerRing),
+        SOFT.power,
+      ),
     precision: (1 + up("precision")) * (1 + gear("precision")),
     control: Math.max(0, Math.min(0.97, up("control") + gear("control"))),
     bounce: Math.max(0, Math.min(1.25, up("bounce") + gear("bounce"))),
@@ -79,5 +89,6 @@ export function computeStats(save: Loadout): PlayerStats {
     gravity: 1 - worn.gravity,
     farGravity: 1 - worn.farGravity,
     uniques: worn.uniques,
+    skills,
   };
 }

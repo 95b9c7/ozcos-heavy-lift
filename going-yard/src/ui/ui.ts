@@ -42,6 +42,8 @@ import {
   xpRow,
 } from "./career";
 import { RANKS } from "../config/ranks";
+import { SKILL, SKILLS, type SkillId, type TreeId } from "../config/skills";
+import { skillsPanel } from "./skills";
 import { type Settings, SWITCHES, type Switch, exportSave, importSave } from "../state/save";
 import { PACK_COLORS, PACK, type TierId } from "../config/packs";
 import { outfit } from "../sim/gear";
@@ -88,6 +90,9 @@ export class UI {
   private confirming = "";
   private view: CareerView = "rank";
   private promotedAt = 0;
+  private skilling = false;
+  private tree: TreeId = "power";
+  private pickedSkill: SkillId | "" = "";
   private promoting: ReturnType<typeof setTimeout> | undefined;
   private shownText = new Map<HTMLElement, string>();
   private counters: {
@@ -247,6 +252,39 @@ export class UI {
         this.close(true);
         this.show();
         game.play();
+        break;
+      case "powers":
+        audio.tap();
+        this.skilling = v === "skills";
+        this.draw();
+        break;
+      case "tree":
+        audio.tap();
+        this.tree = v as TreeId;
+        this.draw();
+        break;
+      case "skill":
+        audio.tap();
+        this.pickedSkill = v as SkillId;
+        this.draw();
+        break;
+      case "learn":
+        if (p.learn(v as SkillId)) {
+          audio.buy();
+          if (SKILL[v as SkillId].row === 3) audio.achievement();
+          game.buzz(15);
+        } else audio.deny();
+        this.draw();
+        break;
+      case "forget":
+        audio.tap();
+        p.forget([v as SkillId]);
+        this.draw();
+        break;
+      case "forget-tree":
+        audio.tap();
+        p.forget(SKILLS.filter((s) => s.tree === v).map((s) => s.id));
+        this.draw();
         break;
       case "career":
         audio.tap();
@@ -446,7 +484,7 @@ export class UI {
         <div class="lineup"><button class="big play" data-a="play">Play ball</button>
         <button class="packs-go" data-a="open" data-v="packs" aria-label="Dugout Packs${this.loot.waiting ? `, ${this.loot.waiting} to open` : ""}">${packArt(this.bestPack())}<span>Packs</span>${this.loot.waiting ? `<em>${num(this.loot.waiting)}</em>` : ""}</button></div>
         ${this.runs.homeButton()}
-        <nav>${nav("upgrades", "up", "Upgrades", p.affordableUpgrades)}${nav("gear", "gear", "Gear", this.loot.unseen || p.affordableItems)}${nav("powers", "powers", "Powers")}${nav("awards", "trophy", "Career")}${nav("hall", "hall", "Hall", p.canInduct)}</nav>
+        <nav>${nav("upgrades", "up", "Upgrades", p.affordableUpgrades)}${nav("gear", "gear", "Gear", this.loot.unseen || p.affordableItems)}${nav("powers", "powers", "Powers", p.canLearn ? p.skillPoints : 0)}${nav("awards", "trophy", "Career")}${nav("hall", "hall", "Hall", p.canInduct)}</nav>
       </div>`;
     this.promote();
   }
@@ -817,7 +855,7 @@ export class UI {
   }
 
   private get drawn(): string {
-    return `${this.panelOpen} ${this.slot} ${this.loot.view} ${this.view}`;
+    return `${this.panelOpen} ${this.slot} ${this.loot.view} ${this.view} ${this.skilling} ${this.tree}`;
   }
   private draw(bought = ""): void {
     if (!this.panelOpen) return;
@@ -841,12 +879,20 @@ export class UI {
           builds: () => this.builds.render(),
           book: () => this.loot.book(),
         }[this.loot.view](),
-      powers: () => this.powers(),
+      powers: () =>
+        `<div class="seg" role="group" aria-label="Powers section"><button data-a="powers" data-v="" aria-pressed="${!this.skilling}">Powers</button><button data-a="powers" data-v="skills" aria-pressed="${this.skilling}">Skills${this.game.progress.canLearn ? `<em>${this.game.progress.skillPoints}</em>` : ""}</button></div>` +
+        (this.skilling
+          ? skillsPanel(this.game.progress.data, this.tree, this.pickedSkill)
+          : this.powers()),
       awards: () => this.career(),
       hall: () => this.hall(),
       settings: () => this.settings(),
     }[p]();
-    const canPlay = p !== "settings" && p !== "modes" && this.game.phase !== "flight";
+    const canPlay =
+      p !== "settings" &&
+      p !== "modes" &&
+      !(p === "powers" && this.skilling) &&
+      this.game.phase !== "flight";
     this.el.panel.innerHTML = `<header class="bar"><h2>${TITLES[p]}</h2>${p === "packs" || p === "gear" ? `<div class="purse tk" aria-label="Clubhouse Tokens">${tokens(this.game.progress.data.loot.tokens)}</div>` : ""}<div class="purse" aria-label="Coins">${coins(this.game.progress.data.coins)}</div><button class="round" data-a="close" data-v="" aria-label="Close">${icon("close")}</button></header>${body}${canPlay ? `<footer><button class="big" data-a="play" data-v="">Play ball</button></footer>` : ""}`;
     this.el.panel.dataset.drawn = this.drawn;
     if (same) this.el.panel.querySelector(".scroll")!.scrollTop = scroll;
@@ -963,7 +1009,7 @@ export class UI {
     return `<div class="scroll hall"><p class="lead">Retire a great career and start the next one stronger. It's optional, and your rings never go away.</p>
       <div class="plaque">${icon("hall")}<b>${num(d.rings)}</b><span>${d.rings === 1 ? "ring" : "rings"} · ${d.inductions} induction${d.inductions === 1 ? "" : "s"}</span></div>
       <table class="pay"><tbody><tr><td>Earnings bonus</td><td>${pct(now)}${rings ? ` → <b>${pct(then)}</b>` : ""}</td></tr><tr><td>Power bonus</td><td>${pct(ringWeight(d.rings) * PRESTIGE.powerPerRing)}${rings ? ` → <b>${pct(ringWeight(d.rings + rings) * PRESTIGE.powerPerRing)}</b>` : ""}</td></tr>${prize ? `<tr><td>Next induction gift</td><td><b>${prize.name}</b></td></tr>` : ""}</tbody></table>
-      <div class="split"><div><h3>Resets</h3><ul><li>Coins</li><li>Upgrade levels</li><li>Shop gear</li><li>Career record and place bonuses</li></ul></div><div><h3>Stays</h3><ul><li>Rings and Hall gear</li><li>Unlocked powers</li><li>Career rank, awards and prizes</li><li>Packs, cards and tokens</li><li>All-time best and gear unlocks</li></ul></div></div>${act}</div>`;
+      <div class="split"><div><h3>Resets</h3><ul><li>Coins</li><li>Upgrade levels</li><li>Shop gear</li><li>Career record and place bonuses</li></ul></div><div><h3>Stays</h3><ul><li>Rings and Hall gear</li><li>Unlocked powers</li><li>Career rank, skills, awards and prizes</li><li>Packs, cards and tokens</li><li>All-time best and gear unlocks</li></ul></div></div>${act}</div>`;
   }
 
   private settings(): string {
