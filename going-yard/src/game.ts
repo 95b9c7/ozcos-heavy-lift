@@ -3,6 +3,7 @@ import { ABILITY } from "./config/abilities";
 import { PHYSICS, POWER_BOUNCE, TIMING } from "./config/balance";
 import { BIOMES } from "./config/biomes";
 import { GEAR, UNIQUES } from "./config/cards";
+import { EVENT, type EventId } from "./config/events";
 import { PACK, PACK_COLORS, tierRank } from "./config/packs";
 import { SURFACES, objectDef } from "./config/objects";
 import { GameAudio } from "./audio/audio";
@@ -10,7 +11,9 @@ import { clamp, damp, lerp } from "./core/math";
 import { Rng } from "./core/rng";
 import { Engine } from "./render/engine";
 import { WINDUP } from "./render/character";
-import { biomeIndexAt, mphAt } from "./sim/distance";
+import { biomeIndexAt, feetAt, mphAt } from "./sim/distance";
+import { eventFor } from "./sim/events";
+import { type Ghost, Recorder, type Track, ghostAt, readGhost } from "./sim/ghost";
 import { Flight, type FlightEvent } from "./sim/flight";
 import {
   type Launch,
@@ -67,14 +70,27 @@ export class Game {
   private from = { ...RELEASE };
   private topMph = 0;
   private result: AttemptResult | null = null;
+  /** The world event for this hit. Classic only. */
+  event: EventId | null = null;
+  private recorder: Recorder | null = null;
+  /** The record being flown against, and whether the ball has gone by it. */
+  private rival: { saved: Ghost; track: Track; passed: boolean } | null = null;
   private landedFor = 0;
+  /** The last Classic hit and what it chased, for the results screen. */
+  path: { mine: Ghost; rival: Ghost | null } | null = null;
   private previous = { x: 0, y: 0, z: 0 };
   private subject = { x: 0, y: 1, z: 0, vx: 0, vy: 0, altitude: 0 };
   private ballScale = 0.12;
   private paused = false;
   private cueShown = false;
   /** Set by the debug panel only. */
-  debug: { force?: Quality; crit?: boolean; launchScale?: number; freeze?: boolean } = {};
+  debug: {
+    force?: Quality;
+    crit?: boolean;
+    launchScale?: number;
+    freeze?: boolean;
+    event?: EventId;
+  } = {};
 
   constructor(
     readonly engine: Engine,
@@ -130,7 +146,13 @@ export class Game {
     this.phase = "home";
     this.engine.rig.set("home");
     this.engine.dress(outfit(this.progress.data));
+    this.callEvent();
     this.ui.home();
+  }
+  /** What the next Classic hit will be like. The save decides, so asking twice changes nothing. */
+  private callEvent(): void {
+    this.event = this.run ? null : (this.debug.event ?? eventFor(this.progress.data));
+    this.engine.event = this.event;
   }
 
   private reset(): void {
@@ -145,6 +167,9 @@ export class Game {
     this.engine.batter.load = 0;
     this.engine.fx.resetTrail();
     this.engine.ball.ghost = false;
+    this.engine.ghost.hide();
+    this.recorder = null;
+    this.rival = null;
     this.ballScale = 0.12;
     this.subject = { x: 0, y: 1, z: 0, vx: 0, vy: 0, altitude: 0 };
   }
@@ -174,6 +199,12 @@ export class Game {
     this.reset();
     this.engine.dress(outfit(this.progress.data));
     this.engine.world.setSeed(this.progress.data.worldSeed);
+    this.callEvent();
+    const { ghost, settings } = this.progress.data;
+    if (!this.run && ghost && settings.ghost) {
+      const track = readGhost(ghost);
+      if (track) this.rival = { saved: ghost, track, passed: false };
+    }
     this.phase = "pitch";
     this.engine.rig.overhead = this.run instanceof TargetRun;
     // Coming back from miles away, start behind the plate rather than sweeping across the world.
@@ -184,6 +215,7 @@ export class Game {
     if (again) this.clock = -0.1;
     if (this.run instanceof TargetRun) this.engine.targets.show(this.run.targets);
     this.ui.pitch(this.pitch);
+    if (this.event) this.ui.event(EVENT[this.event]);
   }
 
   private newPitch(): void {
@@ -274,7 +306,8 @@ export class Game {
     if (this.debug.crit) launch.crit = true;
     if (this.debug.launchScale) launch.speed *= this.debug.launchScale;
     const f =
-      run?.flight(launch) ?? new Flight(launch, stats, this.rng.int(1, 2 ** 31), p.data.loadout);
+      run?.flight(launch) ??
+      new Flight(launch, stats, this.rng.int(1, 2 ** 31), p.data.loadout, { event: this.event });
     if (f.x < 1) {
       f.x = CONTACT.x;
       f.y = CONTACT.y;
@@ -332,6 +365,8 @@ export class Game {
     const p = this.progress;
     this.flight = f;
     this.previous = { x: f.x, y: f.y, z: f.z };
+    this.recorder = this.run ? null : new Recorder();
+    this.recorder?.sample(f);
     this.topMph = 0;
     this.acc = 0;
     this.cueShown = false;
@@ -415,7 +450,9 @@ export class Game {
       } else if (s.tone === "good") this.audio.chime([79, 86], 0.06);
       return;
     }
-    this.result = this.progress.settle(f, this.pitch, this.topMph);
+    const mine = this.recorder!.finish(f, this.event);
+    this.result = this.progress.settle(f, this.pitch, this.topMph, mine);
+    this.path = { mine, rival: this.rival?.saved ?? null };
     this.ui.landed(this.result);
     if (this.result.record && this.result.previousBest > 0) {
       this.audio.record();
@@ -610,9 +647,13 @@ export class Game {
         this.previous = { x: f.x, y: f.y, z: f.z };
         f.step(PHYSICS.fixedDt);
         this.run?.tick(f);
+        this.recorder?.sample(f);
         this.acc -= PHYSICS.fixedDt;
       }
-      for (const e of f.events) this.react(e, f);
+      for (const e of f.events) {
+        this.recorder?.mark(e);
+        this.react(e, f);
+      }
       f.events.length = 0;
     }
     // Draw between the last two physics steps, so motion is smooth at any refresh rate.
@@ -631,6 +672,7 @@ export class Game {
     );
     show(s.x, s.y + Math.max(0, this.ballScale - PHYSICS.ballRadius), s.z, this.ballScale);
     ball.spin(f.rolling ? f.vx / 0.55 : 9 + f.speed * 0.12, dt);
+    this.chase(f);
     const g = groundY(s.x, s.z);
     ball.shadow.visible = true;
     ball.shadow.position.set(s.x, g + 0.09, s.z);
@@ -711,6 +753,18 @@ export class Game {
       this.landedFor += real;
       if (this.landedFor > (this.result?.record ? 1.7 : 1.3)) this.advance();
     }
+  }
+
+  /** The ghost keeps its own time and touches nothing. */
+  private chase(f: Flight): void {
+    const { rival } = this;
+    if (!rival) return this.ui.gap(null);
+    this.engine.ghost.show(rival.track, f.time);
+    this.ui.gap(f.feet - feetAt(ghostAt(rival.track, f.time).x));
+    if (rival.passed || f.x <= rival.track.x.at(-1)!) return;
+    rival.passed = true;
+    this.ui.pop("Past your ghost!", "gold");
+    this.audio.chime([74, 81, 86], 0.06);
   }
 
   private react(e: FlightEvent, f: Flight): void {
@@ -864,6 +918,15 @@ export class Game {
         { n: 5, color: [0xffd24a, 0xffffff], speed: 5, size: 0.22, life: 0.4, gravity: 0 },
         f.vx,
       );
+      return;
+    }
+    if (e.id === "portal") {
+      this.audio.boost();
+      this.audio.chime([69, 76, 81, 88], 0.05);
+      fx.shockwave(e.x, e.y, e.z, 12, 0xff9de8, false, 0.6);
+      fx.shockwave(e.x, e.y, e.z, 7, 0x7df9ff, false, 0.45);
+      this.ui.pop("Through the portal!", "gold");
+      this.buzz([15, 20, 40]);
       return;
     }
     if (e.id === "gem") {

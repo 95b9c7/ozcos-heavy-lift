@@ -22,6 +22,7 @@ npm run build:single # one self-contained HTML file in dist-single/ (no offline 
 | `node e2e/play.mjs offline` | Second launch with no network                                     |
 | `node e2e/play.mjs sizes`   | Small phone to tablet layouts                                     |
 | `node e2e/play.mjs modes`   | Sandbox, a full Target Practice run, leaving a daily              |
+| `node e2e/play.mjs events`  | A Golden Hour, then a hit flown against its ghost                 |
 | `node e2e/play.mjs packs`   | Opens a pack, reloads mid-reveal, equips a card                   |
 | `npm run sim`               | Bot careers at three skill levels, for tuning the economy         |
 
@@ -56,6 +57,10 @@ src/game.ts  connects them and owns the frame loop
 - **Distance is stretched, not simulated.** The world is a bounded number of units long. Position maps
   to feet linearly to 2,000 ft, then exponentially, so space is reachable without huge coordinates
   or ten-minute flights. Distances are arcade thresholds, not astronomy.
+- **World events can't be rerolled.** One Classic hit in eight has one, worked out from the save's world
+  seed and its count of finished hits. Reloading or missing changes nothing. See `config/events.ts`.
+- **The ghost is a recording.** Eight positions a second, packed into a short string in the save. It is
+  drawn beside the ball and never touches the simulation.
 - **Encounters are placed ahead of the ball.** Objects are seeded around the predicted landing area so
   attempts stay eventful at any power. Repeated launchers weaken, and friction rises after 32 seconds,
   so every attempt ends.

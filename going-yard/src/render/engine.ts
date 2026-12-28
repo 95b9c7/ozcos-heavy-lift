@@ -7,6 +7,8 @@ import { CameraRig } from "./camera";
 import { Batter, Character, Pitcher, makeBat } from "./character";
 import { ImpactFrames } from "./impact";
 import { Effects } from "./fx";
+import { GhostView } from "./ghost";
+import { EVENT, type EventId } from "../config/events";
 import { makePropMaterial, uTime } from "./materials";
 import { ObjectsView } from "./objects";
 import { makeBall } from "./ball";
@@ -39,6 +41,9 @@ export class Engine {
   readonly ball: BallView;
   readonly stadium: Stadium;
   readonly targets: TargetsView;
+  readonly ghost: GhostView;
+  /** The world event in the sky, if any. It fades in and out. */
+  event: EventId | null = null;
   readonly batter = new Batter("SLUGGER", "7");
   readonly pitcher = new Pitcher("ACE", "99", 0x9a6342, 0x1c1512, false);
   trailLook: Look = { main: 0xffffff, accent: 0xffffff };
@@ -77,6 +82,7 @@ export class Engine {
     this.objects = new ObjectsView(this.scene, this.prop);
     this.fx = new Effects(this.scene);
     this.targets = new TargetsView(this.scene);
+    this.ghost = new GhostView(this.scene);
     this.ball = new BallView(this.scene);
     this.stadium = new Stadium(
       this.prop,
@@ -162,6 +168,11 @@ export class Engine {
     uTime.value = time;
     this.adapt(ms);
     this.focus.set(focusX + 14, focusY, 0);
+    const { tint } = this.world;
+    const sky = this.event && EVENT[this.event].sky;
+    if (sky) Object.assign(tint, { top: sky.top, horizon: sky.horizon, light: sky.light });
+    tint.amount += ((sky ? sky.mix : 0) - tint.amount) * Math.min(1, ms / 500);
+    this.fx.event = this.rig.reduced ? null : this.event;
     this.world.update(this.rig.camera.position.x + 6, this.rig.camera, this.focus);
     const near = focusX < 190;
     this.stadium.group.visible = near;

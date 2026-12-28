@@ -21,6 +21,7 @@ import {
 } from "../state/loot";
 import { type SaveData, newSave } from "../state/save";
 import { biomeIndexAt } from "./distance";
+import { eventFor } from "./events";
 import { itemPrice, payout, upgradeCost } from "./economy";
 import { Flight } from "./flight";
 import { type Mods, itemMods, resolve } from "./gear";
@@ -41,6 +42,8 @@ export interface CareerOptions {
   bounceSkill: number;
   seed: number;
   save?: SaveData;
+  /** False plays every hit in ordinary weather. */
+  events?: boolean;
   /** Stop as soon as the career record reaches this many feet. */
   until?: number;
 }
@@ -102,7 +105,9 @@ export function simulateCareer(o: CareerOptions): { log: AttemptLog[]; save: Sav
       err = rng.gauss() * o.skill * (pitch.kind === "fastball" ? 1 : 1.2);
       q = classify(err, stats.precision);
     } while (q === "miss");
-    const f = new Flight(launchFor(q, err, stats, rng), stats, rng.int(1, 1e9), save.loadout);
+    const f = new Flight(launchFor(q, err, stats, rng), stats, rng.int(1, 1e9), save.loadout, {
+      event: o.events === false ? null : eventFor(save),
+    });
     autoplay(f, rng, o.bounceSkill);
     const pay = payout(f, pitch, save.bestFt, save.biomes);
     save.coins += pay.total;

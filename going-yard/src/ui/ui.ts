@@ -27,6 +27,9 @@ import {
   upcoming,
 } from "../state/progress";
 import type { Theme } from "../audio/themes";
+import { EVENT, type EventDef } from "../config/events";
+import { eventFor } from "../sim/events";
+import { flightPath } from "./path";
 import { type Settings, SWITCHES, type Switch, exportSave, importSave } from "../state/save";
 import { PACK_COLORS, PACK, type TierId } from "../config/packs";
 import { outfit } from "../sim/gear";
@@ -102,7 +105,7 @@ export class UI {
             <div class="goal-text"><span data-e="goalName"></span><span data-e="goalFt"></span></div>
           </div>
         </div>
-        <div class="hud-side left"><div class="tag" data-e="where"></div><div class="tag"><b data-e="mph">0</b> mph</div><div class="tricks" data-e="tricks"></div></div>
+        <div class="hud-side left"><div class="tag" data-e="where"></div><div class="tag weather" data-e="weather" hidden></div><div class="tag"><b data-e="mph">0</b> mph</div><div class="tag gap" data-e="gap" hidden></div><div class="tricks" data-e="tricks"></div></div>
         <div class="hud-side right"><div class="tag">${icon("coin")}<b data-e="picked">0</b></div><div class="found" data-e="found" hidden></div><div class="combo" data-e="combo" hidden></div></div>
         <div class="hud-bottom"><div class="charges" data-e="charges"></div><div class="abilities" data-e="abilities"></div></div>
       </section>
@@ -407,6 +410,7 @@ export class UI {
             ? `<div><span>Record</span><b>${feet(d.bestFt)} ft</b></div><div class="goal"><i style="transform:scaleX(${m.progress})"></i></div><div class="goal-text"><span>Next: ${m.label}</span><span>${feet(m.ft)} ft</span></div>`
             : `<div><span>First swing</span><b>Clear the fence: 300 ft</b></div>`
         }</div>
+        ${this.forecast("Next hit")}
         <div class="lineup"><button class="big play" data-a="play">Play ball</button>
         <button class="packs-go" data-a="open" data-v="packs" aria-label="Dugout Packs${this.loot.waiting ? `, ${this.loot.waiting} to open` : ""}">${packArt(this.bestPack())}<span>Packs</span>${this.loot.waiting ? `<em>${num(this.loot.waiting)}</em>` : ""}</button></div>
         ${this.runs.homeButton()}
@@ -494,6 +498,12 @@ export class UI {
     this.show("hud");
     this.hudAbilities = "";
     this.el.found.hidden = true;
+    const ev = f.event && EVENT[f.event];
+    this.el.weather.hidden = !ev;
+    if (ev) {
+      this.el.weather.innerHTML = `${icon(ev.icon)}${ev.name}`;
+      this.el.weather.style.setProperty("--ev", ev.color);
+    }
     this.el.combo.hidden = f.combo < 2;
     this.live(f, 0);
   }
@@ -575,6 +585,26 @@ export class UI {
     this.place_ = setTimeout(() => (e.className = "place"), isNew ? 2300 : 1300);
   }
 
+  /** Announces the world event as the pitcher gets ready. */
+  event(d: EventDef): void {
+    const e = this.el.place;
+    e.innerHTML = `<small>World event</small><b>${d.name}</b><span>${d.text}</span>`;
+    e.style.setProperty("--ev", d.color);
+    e.className = "place event";
+    void e.offsetWidth;
+    e.className = "place event on";
+    clearTimeout(this.place_);
+    this.place_ = setTimeout(() => (e.className = "place event"), 2000);
+  }
+  /** Feet ahead of the ghost, or behind it. Null when there is none. */
+  gap(ft: number | null): void {
+    const g = this.el.gap;
+    g.hidden = ft === null;
+    if (ft === null) return;
+    g.classList.toggle("ahead", ft >= 0);
+    this.text(g, `Ghost ${ft >= 0 ? "+" : "−"}${feet(Math.abs(ft))} ft`);
+  }
+
   hint(t: string, ms = 2600): void {
     const h = this.el.hint;
     h.textContent = t;
@@ -627,11 +657,11 @@ export class UI {
         ${this.tip()}${extra ? `<ul class="news">${extra}</ul>` : ""}
         <table class="pay"><tbody>${r.pay.lines.map((l) => `<tr><td>${l.label}</td><td>${num(l.amount)}</td></tr>`).join("")}
           <tr class="mult"><td>Combo × earnings${r.pay.doubled ? " × double" : ""}</td><td>×${(r.pay.comboMultiplier * r.pay.earnMultiplier * (r.pay.doubled ? 2 : 1)).toFixed(2)}</td></tr></tbody></table>
-        ${this.travel(f)}<dl class="facts"><div><dt>Top speed</dt><dd>${num(r.topMph)} mph</dd></div><div><dt>Peak height</dt><dd>${num(r.topAltitude * 3.28)} ft</dd></div><div><dt>Stunts</dt><dd>${f.interactions}</dd></div><div><dt>Best combo</dt><dd>${f.maxCombo}</dd></div>${p.data.settings.details ? this.details(f) : ""}</dl>
+        ${this.game.path ? flightPath(this.game.path.mine, this.game.path.rival) : ""}${this.travel(f)}<dl class="facts"><div><dt>Top speed</dt><dd>${num(r.topMph)} mph</dd></div><div><dt>Peak height</dt><dd>${num(r.topAltitude * 3.28)} ft</dd></div><div><dt>Stunts</dt><dd>${f.interactions}</dd></div><div><dt>Best combo</dt><dd>${f.maxCombo}</dd></div>${p.data.settings.details ? this.details(f) : ""}</dl>
       </div>
       <div class="earned">${icon("coin")}<b data-c="coins">0</b><span>earned</span></div>
       <div class="next"><div class="goal"><i style="transform:scaleX(${m.progress})"></i></div><div class="goal-text"><span>Next: ${m.label}</span><span>${feet(m.ft)} ft</span></div>${soon ? `<div class="goal-text soft"><span>${soon.kind}: ${soon.name}</span><span>${feet(soon.ft)} ft</span></div>` : ""}</div>
-      <div class="two"><button class="big alt" data-a="open" data-v="upgrades">Upgrade${n ? `<em>${n}</em>` : ""}</button><button class="big" data-a="play">Again</button></div>
+      ${this.forecast("Up next")}<div class="two"><button class="big alt" data-a="open" data-v="upgrades">Upgrade${n ? `<em>${n}</em>` : ""}</button><button class="big" data-a="play">Again</button></div>
       <div class="links"><button class="link" data-a="home">Clubhouse</button>${waiting ? `<button class="link" data-a="open" data-v="packs">Open ${waiting === 1 ? "your pack" : `${num(waiting)} packs`}</button>` : ""}</div>`;
     const c = (k: string) => this.el.results.querySelector<HTMLElement>(`[data-c=${k}]`)!;
     this.counters = [
@@ -641,6 +671,12 @@ export class UI {
     if (r.achievements.length) setTimeout(() => this.game.audio.achievement(), 500);
   }
 
+  private forecast(when: string): string {
+    const id = eventFor(this.game.progress.data);
+    if (!id) return "";
+    const e = EVENT[id];
+    return `<p class="forecast" style="--ev:${e.color}">${icon(e.icon)}<span><b>${when}: ${e.name}</b>${e.text}</span></p>`;
+  }
   /** At most one new tip per hit, and each only ever once. */
   private tip(): string {
     const p = this.game.progress;
@@ -913,7 +949,7 @@ export class UI {
           `<button data-a="quality" data-v="${v}" aria-pressed="${s.quality === v}">${v[0].toUpperCase() + v.slice(1)}</button>`,
       )
       .join("");
-    return `<div class="scroll">${this.paused ? `<button class="big" data-a="close" data-v="">Resume</button>${this.runs.leaveButtons()}` : ""}${slide("music", "Music")}${slide("sfx", "Effects")}${tick("adaptiveMusic", "Music follows the game")}${tick("haptics", "Vibration")}${tick("impactFrames", "Critical hit flashes")}${tick("reducedMotion", "Less motion, no flashes")}${tick("details", "Extra stats on results")}${this.paused || this.game.phase !== "home" ? "" : `<button class="big alt small preview" data-a="critical" data-v="">Preview a critical hit</button>`}
+    return `<div class="scroll">${this.paused ? `<button class="big" data-a="close" data-v="">Resume</button>${this.runs.leaveButtons()}` : ""}${slide("music", "Music")}${slide("sfx", "Effects")}${tick("adaptiveMusic", "Music follows the game")}${tick("ghost", "Fly against your record")}${tick("haptics", "Vibration")}${tick("impactFrames", "Critical hit flashes")}${tick("reducedMotion", "Less motion, no flashes")}${tick("details", "Extra stats on results")}${this.paused || this.game.phase !== "home" ? "" : `<button class="big alt small preview" data-a="critical" data-v="">Preview a critical hit</button>`}
       <h3 class="sub">Graphics</h3><div class="seg" role="group" aria-label="Graphics quality">${q}</div>
       ${
         this.paused

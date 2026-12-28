@@ -199,6 +199,8 @@ export class World {
   readonly fog = new THREE.Fog(0xffffff, 130, 520);
   density = 1;
   readonly sky = makeSky();
+  /** A world event takes over the light, by `amount` from 0 to 1. */
+  readonly tint = { top: 0, horizon: 0, light: 0, amount: 0 };
   private readonly chunks = new Map<number, ChunkData>();
   private readonly spare: THREE.Mesh[] = [];
   private readonly ground = makeGroundMaterial();
@@ -295,6 +297,12 @@ export class World {
     mixColor(u.uTop.value, a.sky[0], b.sky[0], t);
     mixColor(u.uHorizon.value, a.sky[1], b.sky[1], t);
     mixColor(u.uSun.value, a.sun, b.sun, t);
+    if (this.tint.amount > 0.001) {
+      const { top, horizon, light, amount } = this.tint;
+      u.uTop.value.lerp(cc.set(top), amount);
+      u.uHorizon.value.lerp(cc.set(horizon), amount);
+      u.uSun.value.lerp(cc.set(light), amount);
+    }
     u.uStars.value = lerp(a.stars ?? 0, b.stars ?? 0, t);
     u.uNebula.value = lerp(a.nebula ?? 0, b.nebula ?? 0, t);
     this.fog.color.copy(u.uHorizon.value);

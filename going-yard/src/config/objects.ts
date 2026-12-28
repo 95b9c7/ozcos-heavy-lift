@@ -41,6 +41,7 @@ export const OBJECTS = {
   // zones
   windTunnel: o("zone", 7, 9, 6, "Tailwind"),
   lowGrav: o("zone", 7, 7, 7, "Low gravity"),
+  portal: o("zone", 1.6, 9, 8, "Through the portal"),
   // pickups
   coin: o("pickup", 1, 1, 1, ""),
   gem: o("pickup", 1.5, 1.5, 2, "Jackpot"),

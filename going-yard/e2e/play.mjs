@@ -1,6 +1,6 @@
 /**
  * Plays the production build in a real browser, by touch, like a person would.
- * Usage: npm run build && npm run test:e2e [-- play|packs|builds|modes|offline|sizes]
+ * Usage: npm run build && npm run test:e2e [-- play|packs|builds|modes|events|offline|sizes]
  * Needs Playwright available globally or in the project.
  */
 import { spawn } from "node:child_process";
@@ -282,6 +282,55 @@ const veteran = {
   settings: { quality: "low" },
 };
 
+/** A Golden Hour, and a second hit flown against the first. */
+async function events() {
+  const { ctx, page, errors } = await open(320, 568);
+  const tap = (sel) => page.locator(sel).first().dispatchEvent("click");
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("going-yard/save")));
+  // With this seed the fourteenth hit has an event.
+  await load(page, {
+    version: 4,
+    worldSeed: 7,
+    upgrades: { strength: 2 },
+    bestFt: 90,
+    allTimeFt: 900,
+    tutorial: 9,
+    stats: { attempts: 13 },
+    settings: { quality: "low" },
+  });
+  check((await page.textContent(".forecast")).includes("Golden Hour"), "home says what is coming");
+  const spill = await page.evaluate(() =>
+    [...document.querySelectorAll(".home button, .logo, .record, .forecast")]
+      .filter((e) => {
+        const r = e.getBoundingClientRect();
+        return r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1;
+      })
+      .map((e) => e.className),
+  );
+  await page.screenshot({ path: "shots/event-home.png" });
+  check(spill.length === 0, `the banner fits the smallest phone ${spill.join()}`);
+  await page.reload();
+  await page.waitForSelector(".forecast");
+  check(true, "a reload doesn't change it");
+  await tap(".play");
+  await page.waitForSelector(".place.event.on");
+  check(await swing(page), "the event is announced and played");
+  check(await page.isVisible(".weather"), "and named during the flight");
+  await sleep(500);
+  check(!(await page.isVisible(".gap")), "with no ghost yet");
+  await page.waitForSelector(".sheet:not([hidden]) svg.path", { timeout: 60_000 });
+  const s = await saved();
+  check(s.events.golden === 1 && s.ghost.event === "golden", "the hit becomes the ghost");
+  check((await page.locator(".sheet .forecast").count()) === 0, "the next hit is an ordinary one");
+  await tap(".sheet [data-a=play]");
+  check(await swing(page), "a second hit");
+  await page.waitForSelector(".gap:not([hidden])", { timeout: 15_000 });
+  check(/^Ghost [+−]/.test(await page.textContent(".gap")), "flies against the ghost");
+  await page.waitForSelector(".sheet:not([hidden]) .versus", { timeout: 60_000 });
+  check(errors.length === 0, `no errors ${errors.join()}`);
+  await ctx.close();
+}
+
 async function modes() {
   const { ctx, page, errors } = await open(393, 760);
   const tap = (sel) => page.locator(sel).first().dispatchEvent("click");
@@ -376,7 +425,15 @@ async function sizes() {
 let code = 0;
 try {
   for (let i = 0; i < 40 && !(await fetch(url).catch(() => null)); i++) await sleep(250);
-  for (const [name, run] of Object.entries({ play, packs, builds, modes, offline, sizes })) {
+  for (const [name, run] of Object.entries({
+    play,
+    packs,
+    builds,
+    modes,
+    events,
+    offline,
+    sizes,
+  })) {
     if (only && only !== name) continue;
     console.log(name);
     await run();

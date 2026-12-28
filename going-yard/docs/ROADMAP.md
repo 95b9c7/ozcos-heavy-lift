@@ -151,8 +151,8 @@ Hitter flies furthest. Cosmic flies furthest in space for everyone, which is its
 - [x] Daily challenge: five formats in rotation, seven twists, powers and goals from the date
 - [x] Home Run Derby, Target Practice, Survival, Trick Shot, Sandbox
 - [x] Save version 4, with mode results kept through inductions
-- [ ] World events: decide them from the save's own dice before the pitch, so a restart cannot reroll them
-- [ ] Ghosts: sample x, y and time about 8 times a second, delta-encode, one per mode, within 6 KB
+- [x] World events: eight, worked out from the save, shown on the home and results screens
+- [x] Ghost of the record hit, with the gap in feet and a flight path chart on the results
 
 ### Decisions
 
@@ -164,6 +164,35 @@ Hitter flies furthest. Cosmic flies furthest in space for everyone, which is its
 - **Letting a pitch go by is free,** but the same pitch comes back, so there is nothing to fish for.
 - **Pay.** Three stars pay 0.6 to 2 typical Classic hits, less than Classic pays for the same time.
   First-time stars add tokens and one pack per mode. A daily is worth 40 tokens, a pack and 3 hits.
+
+### World events
+
+One Classic hit in eight, starting with the ninth or later, never within two hits of another. The
+choice is a hash of the world seed and the number of finished hits, so no dice are stored and
+nothing can reroll it. Kinds are dealt in shuffled rounds. Event objects use their own dice, and a
+hit without an event is identical to before. Numbers are in `config/events.ts`; measure them with
+`npx tsx tools/events.ts 70 30`. Ground covered and pay, against the same hits in plain weather:
+
+| Event          | Early career | Record 640K ft | Late career |
+| -------------- | ------------ | -------------- | ----------- |
+| Golden Hour    | 1.00 / 1.28  | 1.00 / 1.41    | 1.00 / 1.41 |
+| Hurricane      | 1.12 / 1.22  | 1.16 / 1.81    | 1.18 / 2.42 |
+| Supercharged   | 1.15 / 1.31  | 1.03 / 1.05    | 1.02 / 1.15 |
+| Jackpot Run    | 1.02 / 1.25  | 1.05 / 1.28    | 1.03 / 1.38 |
+| Meteor Shower  | 1.38 / 1.72  | 1.15 / 1.53    | 1.10 / 1.63 |
+| UFO Invasion   | 1.24 / 1.47  | 1.10 / 1.42    | 1.05 / 1.39 |
+| Gravity Storm  | not open     | 1.00 / 0.75    | 1.02 / 0.97 |
+| Portal Anomaly | not open     | 1.19 / 1.87    | 1.06 / 1.31 |
+
+A regular player reaches 1,000,000 ft in a median of 38 hits with events and 44 without (7 careers
+each). Gravity Storm is the least rewarding and the first to look at if events feel uneven.
+
+### Ghost
+
+Eight samples a second, stored as text at four characters each: about 2 KB, at most 6 KB. It keeps
+the best hit of the current career, and an induction clears it along with the record. Saves from
+before ghosts get one from their next hit. Every Classic hit has its own obstacles, so the ghost
+shows pace, not a line to copy. The results say so when it flew in an event. Modes have none.
 
 ### Bot results
 
@@ -220,6 +249,7 @@ None of this has been done. Use one recent iPhone (Safari) and one mid-range And
 - [ ] Sound starts after the first tap, and returns after a call or a switch of apps
 - [ ] The bass line can be heard on the phone's own speaker, and nothing sounds harsh for ten minutes
 - [ ] Music carries on without a stumble through a long flight, and does not drain or heat the phone
+- [ ] The ghost is easy to tell from the ball, and event banners don't distract from the pitch
 - [ ] Vibration on Android. iPhones have none in Safari
 - [ ] Finding a build finishes within about ten seconds and the screen keeps moving
 - [ ] Target Practice: the drop feels fair, and the ring is easy to follow

@@ -1,6 +1,7 @@
 import { ABILITY, type AbilityId } from "../config/abilities";
 import type { UniqueId } from "../config/cards";
 import { PICKUP, PICKUPS, type TierId } from "../config/packs";
+import { EVENT_RULES as ER, type EventId } from "../config/events";
 import { PHYSICS as P, POWER_BOUNCE as PB } from "../config/balance";
 import { BIOMES } from "../config/biomes";
 import { type ObjectId, SURFACES, type SurfaceId, objectDef } from "../config/objects";
@@ -72,6 +73,8 @@ export interface FlightRules {
   noPacks?: boolean;
   /** Power Bounces to start with, in place of the usual number. */
   charges?: number;
+  /** The world event this hit happens in. */
+  event?: EventId | null;
   /** Makes some objects more common. */
   bias?: Partial<Record<ObjectId, number>>;
 }
@@ -166,7 +169,7 @@ export class Flight {
   readonly uses = new Map<AbilityId, number>();
   readonly cooldown = new Map<AbilityId, number>();
   /** Remaining seconds of timed effects. */
-  readonly fx = { rocket: 0, gravity: 0, ghost: 0, magnet: 0, float: 0 };
+  readonly fx = { rocket: 0, gravity: 0, ghost: 0, magnet: 0, float: 0, warp: 0 };
   doubled = false;
   superArmed = false;
   meteor = false;
@@ -176,10 +179,15 @@ export class Flight {
   /** Packs collected so far. They are handed over when the attempt ends. */
   readonly packs: TierId[] = [];
   private packsPlaced = 0;
+  /** Things a world event has put in the way, against its limit. */
+  private staged = 0;
+  readonly event: EventId | null;
   private readonly spent = new Set<UniqueId>();
   /** Separate dice, so packs never change what else the world holds. */
   private readonly packRng: Rng;
   private readonly rng: Rng;
+  /** And for events, so an ordinary hit is untouched by any of this. */
+  private readonly eventRng: Rng;
   private readonly ref: number;
   private uid = 1;
   private nextChunk = 0;
@@ -209,6 +217,8 @@ export class Flight {
   ) {
     this.rng = new Rng(seed);
     this.packRng = new Rng(hash2(seed, 0x9ac4));
+    this.eventRng = new Rng(hash2(seed, 0xe7e2));
+    this.event = rules.event ?? null;
     this.vx = Math.cos(launch.angle) * launch.speed;
     this.vy = Math.sin(launch.angle) * launch.speed;
     this.vz = launch.side;
@@ -216,6 +226,7 @@ export class Flight {
     this.ref = Math.max(24, launch.speed);
     for (const id of abilities) this.uses.set(id, ABILITY[id].charges);
     this.charges = (rules.charges ?? this.charges) + stats.charges;
+    if (this.event === "supercharged") this.charges += ER.supercharged.charges;
     if (launch.quality === "perfect" || launch.quality === "legendary") {
       this.addCombo(launch.quality === "legendary" ? 3 : 1);
       if (this.has("thunder")) this.kick("thunder", 1.1);
@@ -373,7 +384,7 @@ export class Flight {
     this.time += dt;
     this.sinceBounce += dt;
     this.lock = Math.max(0, this.lock - dt);
-    for (const k of ["rocket", "gravity", "ghost", "magnet", "float"] as const)
+    for (const k of ["rocket", "gravity", "ghost", "magnet", "float", "warp"] as const)
       this.fx[k] = Math.max(0, this.fx[k] - dt);
     for (const [id, t] of this.cooldown) this.cooldown.set(id, Math.max(0, t - dt));
 
@@ -399,6 +410,13 @@ export class Flight {
       if (h > P.softCeiling)
         this.vy -= (h - P.softCeiling) * P.softCeilingPull * dt * (g / P.gravity) * 2;
     }
+    if (this.event === "hurricane" && !this.rolling) {
+      const w = ER.hurricane;
+      const gust = 1 + Math.sin(this.time * 1.9 + (this.seed % 6)) * w.gust;
+      this.vx += (w.wind + this.ref * w.windRef) * gust * dt;
+    }
+    if (this.event === "gravity" && a >= FAR && this.storm() < 1)
+      this.vx += (ER.gravity.pull + this.ref * ER.gravity.pullRef) * dt;
     // Keep the ball in the middle of the corridor so encounters stay fair.
     this.vz += (-this.z * 0.8 - this.vz * 0.9) * dt;
     this.vx = clamp(this.vx, 0, P.maxSpeed);
@@ -407,6 +425,16 @@ export class Flight {
     const px = this.x;
     const py = this.y;
     const pz = this.z;
+    if (this.fx.warp > 0) {
+      // Between portals there is nothing to hit and nowhere to fall.
+      const skip = (this.vx + ER.portal.speed + this.ref * ER.portal.speedRef) * dt;
+      this.x += skip;
+      this.reach.stunt += skip;
+      this.vy = Math.max(this.vy, 0);
+      this.y = Math.max(this.y, groundY(this.x, this.z) + 9);
+      this.progress();
+      return;
+    }
     this.x += this.vx * dt;
     this.z += this.vz * dt;
     this.reach[this.rolling ? "roll" : this.by] += this.vx * dt;
@@ -420,7 +448,12 @@ export class Flight {
       this.y = floor;
       this.land();
     } else if (this.y < floor) this.y = floor;
+    this.progress();
+    if (this.rolling && this.vx < P.stopSpeed) this.settle();
+  }
 
+  /** Records and scenery that follow from wherever the ball is now. */
+  private progress(): void {
     const bi = biomeIndexAt(this.x);
     if (bi > this.furthestBiome) {
       this.furthestBiome = bi;
@@ -437,8 +470,6 @@ export class Flight {
     this.maxAltitude = Math.max(this.maxAltitude, this.altitude);
     if (this.bounces === 0) this.carryX = this.x;
     this.spawnAhead();
-
-    if (this.rolling && this.vx < P.stopSpeed) this.settle();
   }
 
   private slip(): number {
@@ -452,8 +483,16 @@ export class Flight {
       lerp(BIOMES[a].gravity, BIOMES[b].gravity, t) *
       this.stats.gravity *
       (a >= FAR ? this.stats.farGravity : 1) *
+      this.storm() *
       (this.fx.gravity > 0 ? 0.34 : this.fx.float > 0 ? (a >= FAR ? 0.82 : 0.94) : 1)
     );
+  }
+
+  /** Gravity Storm: above 1 the ball is heavy, below it is light. Otherwise 1. */
+  storm(): number {
+    if (this.event !== "gravity") return 1;
+    const g = ER.gravity;
+    return this.time % (g.light + g.heavy) < g.light ? g.up : g.down;
   }
 
   private roll(dt: number, fatigue: number): void {
@@ -570,6 +609,10 @@ export class Flight {
     } else this.direct();
   }
 
+  /** Event launchers are already limited in number, so they don't wear the others out. */
+  private get fresh(): number {
+    return 1 / (1 + this.boosts * PB.fade * 0.5);
+  }
   private zest(): number {
     return 1 / (1 + this.boosts++ * PB.fade);
   }
@@ -577,8 +620,8 @@ export class Flight {
   private powerBounce(impact: number): void {
     this.charges--;
     this.powerBounces++;
-    const z = this.zest();
-    this.vy = Math.max(9, impact * lerp(0.74, PB.restitution, z));
+    const z = this.zest() * (this.event === "supercharged" ? ER.supercharged.power : 1);
+    this.vy = Math.max(9, impact * lerp(0.74, PB.restitution, Math.min(1.15, z)));
     this.vx = this.vx * (1 + 0.04 * z) + (2 + this.ref * 0.03) * z;
     if (this.sweet) {
       this.sweetBounces++;
@@ -671,7 +714,8 @@ export class Flight {
         const z = this.zest();
         this.vx += (6 + r * 0.08) * z;
         this.vy = Math.max(this.vy, 0) + (8 + r * 0.05) * z;
-      } else this.fx.gravity = Math.max(this.fx.gravity, 3);
+      } else if (o.id === "portal") this.fx.warp = ER.portal.time;
+      else this.fx.gravity = Math.max(this.fx.gravity, 3);
       this.addCombo(1);
     } else if (d.role === "launch") {
       this.by = "stunt";
@@ -705,6 +749,8 @@ export class Flight {
           this.vy = Math.max(8 + (7 + r * 0.06) * z, bounce);
           this.vx += (3 + r * 0.05) * z;
           smashed = o.id === "satellite";
+          if (this.event === "ufo" && o.id === "ufo")
+            this.vx += (ER.ufo.push + r * ER.ufo.pushRef) * this.fresh;
       }
       this.addCombo(1);
       this.direct();
@@ -725,6 +771,15 @@ export class Flight {
         this.smashes++;
         this.addCombo(1);
         if (this.vy < 0 && !this.rolling) this.vy *= 0.8;
+        if (this.event === "meteor" && o.id === "asteroid") {
+          const m = ER.meteor;
+          const z = this.fresh;
+          this.by = "stunt";
+          this.airborne();
+          this.vx += (m.push + r * m.pushRef) * z;
+          this.vy = Math.max(this.vy, (m.lift + r * m.liftRef) * z);
+          this.direct();
+        }
       } else {
         good = false;
         this.airborne();
@@ -864,6 +919,11 @@ export class Flight {
     }
     const rng = this.rng;
     const start = path.findIndex((p) => p[0] > this.x + near);
+    // Closer than the rest, so a short hit gets its share of the event too.
+    this.stage(
+      path,
+      path.findIndex((p) => p[0] > this.x + 45),
+    );
     if (start < 0) return;
     this.placePack(path, start);
     const land = path[path.length - 1];
@@ -924,10 +984,37 @@ export class Flight {
     this.add("pack", p[0], p[1], 0).tier = PICKUPS[BIOMES[biomeIndexAt(p[0])].id];
   }
 
+  /** World events put their own things on the ball's path, a limited number of them each hit. */
+  private stage(path: readonly [number, number][], start: number): void {
+    const e = this.event;
+    if (e !== "meteor" && e !== "ufo" && e !== "jackpot" && e !== "portal") return;
+    const rng = this.eventRng;
+    if (start < 0) return;
+    const { most } = ER[e];
+    const span = path.length - start;
+    const want = e === "portal" ? 1 : e === "jackpot" ? 3 : 2;
+    for (let n = 0; n < want && this.staged < most; n++) {
+      const p = path[start + Math.floor(((n + rng.range(0.15, 0.85)) / want) * span)];
+      if (!p || p[1] < 7) continue;
+      if (this.objects.some((o) => o.id === "portal")) continue;
+      this.staged++;
+      if (e === "meteor") this.add("asteroid", p[0], p[1] + rng.range(-1, 1), 0).vx = 0;
+      else if (e === "ufo") this.add("ufo", p[0], p[1] - rng.range(0, 2), 0).vx = 0;
+      else if (e === "jackpot") this.add("gem", p[0], p[1], 0);
+      else this.add("portal", p[0], p[1], 0);
+    }
+  }
+
   private clearAround(x: number, r: number): void {
     let w = 0;
     for (const o of this.objects)
-      if (Math.abs(o.x - x) > r || o.id === "fence" || o.id === "pack" || o.y > 14)
+      if (
+        Math.abs(o.x - x) > r ||
+        o.id === "fence" ||
+        o.id === "pack" ||
+        o.id === "portal" ||
+        o.y > 14
+      )
         this.objects[w++] = o;
     this.objects.length = w;
   }

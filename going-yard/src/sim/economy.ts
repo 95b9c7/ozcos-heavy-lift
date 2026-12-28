@@ -1,6 +1,7 @@
 import { ECONOMY as E, PRESTIGE, costAt } from "../config/balance";
 import { BIOMES } from "../config/biomes";
 import { type ItemDef, RARITY } from "../config/equipment";
+import { EVENT_RULES } from "../config/events";
 import type { UpgradeDef } from "../config/upgrades";
 import type { Flight } from "./flight";
 import { type Pitch, QUALITY } from "./hitting";
@@ -44,6 +45,13 @@ export function payout(
     `${f.gems} ${f.gems === 1 ? "jackpot" : "jackpots"}`,
     f.gems * Math.max(12, pick * E.gemShare),
   );
+  // The two lines above are the pickups.
+  if (f.event === "golden")
+    add(
+      "Golden Hour",
+      (f.coins * Math.max(2, pick * E.coinShare) + f.gems * Math.max(12, pick * E.gemShare)) *
+        (EVENT_RULES.golden.worth - 1),
+    );
   add("Stunts", f.interactions * base * E.interactionShare);
   if (bestFt > 0 && ft > bestFt) add("New record", (base - payoutFor(bestFt)) * E.recordShare);
   let found = 0;

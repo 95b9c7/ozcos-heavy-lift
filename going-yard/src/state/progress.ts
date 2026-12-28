@@ -8,6 +8,7 @@ import { biomeIndexAt, mphAt, xAtFeet } from "../sim/distance";
 import { type Payout, bulkCost, itemPrice, payout, ringsFor, upgradeCost } from "../sim/economy";
 import type { Flight } from "../sim/flight";
 import type { Pitch } from "../sim/hitting";
+import type { Ghost } from "../sim/ghost";
 import { type PlayerStats, computeStats } from "../sim/stats";
 import { PACKS, type TierId } from "../config/packs";
 import type { Run } from "../sim/modes";
@@ -166,7 +167,7 @@ export class Progress {
   recordMiss(): void {
     this.data.stats.misses++;
   }
-  settle(f: Flight, pitch: Pitch, topMph: number): AttemptResult {
+  settle(f: Flight, pitch: Pitch, topMph: number, ghost?: Ghost): AttemptResult {
     const d = this.data;
     const s = d.stats;
     const ft = f.feet;
@@ -180,6 +181,9 @@ export class Progress {
     d.allTimeFt = Math.max(d.allTimeFt, ft);
     d.biomes = Math.max(d.biomes, biomeIndexAt(f.x));
     s.attempts++;
+    if (f.event) d.events[f.event] = (d.events[f.event] ?? 0) + 1;
+    // Saves from before ghosts have a record but nothing to fly against, so the best since then counts.
+    if (ghost && ft > (d.ghost?.ft ?? 0)) d.ghost = ghost;
     if (f.launch.quality === "perfect") s.perfects++;
     if (f.launch.quality === "legendary") s.legendaries++;
     if (homeRun) s.homeRuns++;
@@ -274,6 +278,7 @@ export class Progress {
       builds: old.builds,
       tips: old.tips,
       modes: old.modes,
+      events: old.events,
       savedAt: 0,
     };
     for (const slot of Object.keys(old.equipped) as (keyof SaveData["equipped"])[])

@@ -1,3 +1,5 @@
+import { EVENTS, type EventId } from "../config/events";
+import { eventFor } from "../sim/events";
 import { mountMusicLab } from "./music";
 import { dailyPlan, dayKey } from "../sim/modes";
 import { ABILITIES } from "../config/abilities";
@@ -53,6 +55,7 @@ export function mountDebug(game: Game): void {
     <p><select data-s="goal">${GOALS.map((g) => `<option value="${g.id}">${g.name}</option>`).join("")}</select><button data-l="advise">Best build</button><button data-l="styles">Compare strategies</button></p>
     <p><button data-l="migrate">Test migrations</button><button data-l="perf">Performance</button><button data-l="tips">Reset tips</button></p>
     <p><button data-l="music">Music lab</button></p>
+    <p><b>Events</b> <select data-s="event"><option value="">Real schedule</option>${EVENTS.map((e) => `<option value="${e.id}">${e.name}</option>`).join("")}</select><button data-l="event">Force</button><button data-l="events">Next 40 hits</button><button data-l="noghost">Forget ghost</button></p>
     <p><b>Modes</b> <input data-s="day" type="number" value="1" title="days from today"><button data-l="daily">Play that day</button><button data-l="days">List 14 dailies</button><button data-l="nodaily">Forget dailies</button><button data-l="score">+ score</button></p><pre data-o></pre></div>`;
   document.body.append(el);
   const css = document.createElement("style");
@@ -74,6 +77,18 @@ export function mountDebug(game: Game): void {
     return loot.craft(p.data, id) ?? "";
   };
   const tools: Record<string, () => string | void> = {
+    event: () => {
+      game.debug.event = (pick("event") || undefined) as EventId | undefined;
+    },
+    events: () =>
+      Array.from({ length: 40 }, (_, i) => i + p.data.stats.attempts)
+        .map((n) => [n + 1, eventFor(p.data, n)] as const)
+        .filter(([, e]) => e)
+        .map(([n, e]) => `hit ${n}: ${e}`)
+        .join("\n"),
+    noghost: () => {
+      p.data.ghost = null;
+    },
     music: () => {
       body.hidden = true;
       mountMusicLab(game.audio);

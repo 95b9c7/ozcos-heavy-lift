@@ -23,6 +23,8 @@ import { PRESTIGE } from "../config/balance";
 import { BUILD_NAME, GOALS, type GoalId } from "../config/builds";
 import { UPGRADES, type UpgradeId } from "../config/upgrades";
 import type { GearItem } from "../sim/gear";
+import { type Ghost, readGhost } from "../sim/ghost";
+import { EVENT, type EventId } from "../config/events";
 
 export const SAVE_VERSION = 4;
 const KEY = "going-yard/save";
@@ -36,6 +38,8 @@ export interface Settings {
   /** Mutes, apart from the volumes so turning sound back on restores them. */
   musicOn: boolean;
   sfxOn: boolean;
+  /** Fly alongside the record hit. */
+  ghost: boolean;
   /** Off plays the ballpark arrangement everywhere. */
   adaptiveMusic: boolean;
   haptics: boolean;
@@ -51,6 +55,7 @@ export const SWITCHES = [
   "musicOn",
   "sfxOn",
   "adaptiveMusic",
+  "ghost",
   "haptics",
   "details",
   "impactFrames",
@@ -149,6 +154,10 @@ export interface SaveData {
   hallReady: boolean;
   /** One-time tips already shown. */
   tips: string[];
+  /** The record hit of this career, to fly against. */
+  ghost: Ghost | null;
+  /** Hits finished during each world event. Never resets. */
+  events: Partial<Record<EventId, number>>;
   /** Results outside Classic. Hall of Fame inductions leave them alone. */
   modes: ModesSave;
 }
@@ -220,6 +229,7 @@ export function newSave(): SaveData {
       musicOn: true,
       sfxOn: true,
       adaptiveMusic: true,
+      ghost: true,
       haptics: true,
       reducedMotion: false,
       impactFrames: true,
@@ -230,6 +240,8 @@ export function newSave(): SaveData {
     loot: newLoot(),
     builds: newBuilds(),
     hallReady: false,
+    ghost: null,
+    events: {},
     tips: [],
     modes: newModes(),
   };
@@ -412,6 +424,10 @@ export function validate(raw: unknown): SaveData | null {
   s.builds = validateBuilds(src.builds);
   s.hallReady = src.hallReady === true;
   s.modes = validateModes(src.modes);
+  s.ghost = validateGhost(src.ghost);
+  if (isObj(src.events))
+    for (const k of Object.keys(EVENT) as EventId[])
+      if (src.events[k]) s.events[k] = Math.floor(num(src.events[k], 0, 1e9));
   if (Array.isArray(src.tips))
     s.tips = [...new Set(src.tips.filter((t): t is string => typeof t === "string"))].slice(0, 99);
   s.bestFt = num(src.bestFt, 0);
@@ -437,6 +453,13 @@ export function validate(raw: unknown): SaveData | null {
       s.settings.quality = c.quality as Settings["quality"];
   }
   return s;
+}
+
+function validateGhost(v: unknown): Ghost | null {
+  if (!isObj(v) || typeof v.path !== "string" || typeof v.marks !== "string") return null;
+  const event = typeof v.event === "string" && v.event in EVENT ? (v.event as EventId) : null;
+  const g: Ghost = { ft: num(v.ft, 0), path: v.path, marks: v.marks, event };
+  return readGhost(g) ? g : null;
 }
 
 const parse = (text: string | null): SaveData | null => {

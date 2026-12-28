@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { Biome } from "../config/biomes";
+import type { EventId } from "../config/events";
 import type { Look } from "../config/equipment";
 import { clamp, lerp } from "../core/math";
 
@@ -52,6 +53,8 @@ interface Burst {
 /** Pooled particles, debris, shockwaves, the ball's ribbon and drifting ambience. */
 export class Effects {
   scale = 1;
+  /** What a world event fills the air with instead of the usual. */
+  event: EventId | null = null;
   private readonly pts = pointCloud(MAX, false);
   private readonly p = Array.from({ length: MAX }, () => ({
     x: 0,
@@ -443,7 +446,7 @@ export class Effects {
 
   private updateAmbient(dt: number, cam: THREE.Camera, b: Biome): void {
     const look: Record<
-      Biome["ambientFx"],
+      Biome["ambientFx"] | EventId,
       [color: number, size: number, vx: number, vy: number, alpha: number]
     > = {
       pollen: [0xfffbd8, 0.05, 0.6, 0.15, 0.7],
@@ -454,8 +457,16 @@ export class Effects {
       neon: [0x7dfff0, 0.09, 0.4, 1.2, 0.9],
       mist: [0xffffff, 0.3, 1.5, 0.2, 0.25],
       stars: [0xffffff, 0.06, -3, 0, 0.9],
+      golden: [0xffd76a, 0.1, 1.2, 0.5, 0.9],
+      meteor: [0xff8a3a, 0.22, 16, -24, 0.95],
+      hurricane: [0xe4f1fa, 0.1, 34, -13, 0.7],
+      gravity: [0xc9a2ff, 0.12, 0.4, 3.4, 0.9],
+      ufo: [0x9dffbe, 0.1, 0.5, 1.4, 0.85],
+      jackpot: [0x7df4ff, 0.12, 1, -1, 0.95],
+      supercharged: [0xfff06a, 0.12, 3, 6, 0.95],
+      portal: [0xff9de8, 0.13, -5, 0.6, 0.9],
     };
-    const [color, size, vx, vy, alpha] = look[b.ambientFx];
+    const [color, size, vx, vy, alpha] = look[this.event ?? b.ambientFx];
     c.set(color);
     const a = this.amb.geometry.attributes;
     const { x: cx, y: cy, z: cz } = cam.position;

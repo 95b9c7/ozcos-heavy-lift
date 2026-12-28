@@ -880,6 +880,18 @@ export const OBJECT_MODELS: Record<string, Make> = {
     }
     return b;
   },
+  portal: () => {
+    const b = B()
+      .torus(7.6, 0.8, 0, 0, 0, 0xc23fa8, { ry: PI / 2, glow: 0.7 }, 30)
+      .torus(6.2, 0.4, 0.3, 0, 0, 0x7df9ff, { ry: PI / 2, glow: 1 }, 30)
+      .torus(4.4, 0.3, 0.6, 0, 0, 0xff8df0, { ry: PI / 2, glow: 1 }, 26)
+      .torus(2.4, 0.25, 0.9, 0, 0, 0xffffff, { ry: PI / 2, glow: 1 }, 20);
+    for (let i = 0; i < 6; i++) {
+      const t = (i / 6) * PI * 2;
+      b.rock(0.8, 0, Math.sin(t) * 9.4, Math.cos(t) * 9.4, 0xffd24a, { glow: 0.7 });
+    }
+    return b;
+  },
   lowGrav: () => {
     const b = B();
     for (let i = 0; i < 3; i++)
