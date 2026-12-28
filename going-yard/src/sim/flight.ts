@@ -3,7 +3,7 @@ import type { UniqueId } from "../config/cards";
 import { PICKUP, PICKUPS, type TierId } from "../config/packs";
 import { EVENT_RULES as ER, type EventId } from "../config/events";
 import { PHYSICS as P, POWER_BOUNCE as PB } from "../config/balance";
-import { BIOMES } from "../config/biomes";
+import { BIOMES, ROUTE } from "../config/biomes";
 import { type ObjectId, SURFACES, type SurfaceId, objectDef } from "../config/objects";
 import { clamp, lerp } from "../core/math";
 import { Rng, hash2 } from "../core/rng";
@@ -435,7 +435,7 @@ export class Flight {
 
     biomeMix(this.x, this.mix);
     const { a, b, t } = this.mix;
-    const dragScale = lerp(BIOMES[a].drag, BIOMES[b].drag, t);
+    const dragScale = lerp(ROUTE[a].drag, ROUTE[b].drag, t);
     const heavy = Math.max(0, this.tired - P.heavyAfter);
     this.still = Math.max(0, this.still - dt);
     if (this.burn > 0) {
@@ -548,7 +548,7 @@ export class Flight {
     return (
       P.gravity *
       (1 + Math.max(0, this.tired - P.heavyAfter) * P.heavyRate) *
-      lerp(BIOMES[a].gravity, BIOMES[b].gravity, t) *
+      lerp(ROUTE[a].gravity, ROUTE[b].gravity, t) *
       this.stats.gravity *
       (a >= FAR ? this.stats.farGravity : 1) *
       this.storm() *
@@ -600,7 +600,7 @@ export class Flight {
       if (Math.abs(o.x - this.x) < d.hx && Math.abs(o.z - this.z) < d.hz + 1)
         return o.id === "sandTrap" ? "sand" : o.id === "puddle" ? "water" : (o.id as "mud" | "ice");
     }
-    return this.x < 92 ? "grass" : BIOMES[biomeIndexAt(this.x)].surface;
+    return this.x < 92 ? "grass" : ROUTE[biomeIndexAt(this.x)].surface;
   }
 
   private airborne(): void {
@@ -998,7 +998,7 @@ export class Flight {
     if (i === 1) this.add("fence", 92, null, 0);
     if (this.rules.empty) return;
     const bi = biomeIndexAt(x0 + CHUNK * 0.5);
-    const b = BIOMES[bi];
+    const b = ROUTE[bi];
     const luck = this.stats.luck;
     const table = this.favour(b.objects);
     for (const k of Object.keys(table) as ObjectId[]) {
@@ -1050,7 +1050,7 @@ export class Flight {
     let vy = this.vy;
     const dt = 1 / 30;
     const g = this.gravity();
-    const k = (P.drag * this.slip() * BIOMES[biomeIndexAt(x)].drag) / this.stats.aero;
+    const k = (P.drag * this.slip() * ROUTE[biomeIndexAt(x)].drag) / this.stats.aero;
     const path: [number, number][] = [];
     for (let i = 0; i < 700; i++) {
       const drag = k * Math.hypot(vx, vy) * dt;
@@ -1097,7 +1097,7 @@ export class Flight {
 
     // Features along the way.
     const span = path.length - start;
-    const air = this.favour(BIOMES[biomeIndexAt(land[0])].air);
+    const air = this.favour(ROUTE[biomeIndexAt(land[0])].air);
     const count = Math.min(4, 1 + Math.floor(span / 45));
     for (let n = 0; n < count; n++) {
       const i = start + Math.floor(((n + rng.range(0.1, 0.8)) / count) * span);

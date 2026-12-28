@@ -1,7 +1,7 @@
 import { ABILITIES, ABILITY, type AbilityId } from "../config/abilities";
 import { ACHIEVEMENTS } from "../config/achievements";
 import { POWER_BOUNCE, PRESTIGE, ringWeight } from "../config/balance";
-import { BIOMES } from "../config/biomes";
+import { ROUTE } from "../config/biomes";
 import { TIPS } from "../config/tips";
 import {
   ITEM,
@@ -43,6 +43,8 @@ import {
 } from "./career";
 import { RANKS } from "../config/ranks";
 import { SKILL, SKILLS, type SkillId, type TreeId } from "../config/skills";
+import { STADIUM, type StadiumId } from "../config/stadiums";
+import { parksPanel } from "./parks";
 import { skillsPanel } from "./skills";
 import { type Settings, SWITCHES, type Switch, exportSave, importSave } from "../state/save";
 import { PACK_COLORS, PACK, type TierId } from "../config/packs";
@@ -91,6 +93,7 @@ export class UI {
   private view: CareerView = "rank";
   private promotedAt = 0;
   private skilling = false;
+  private touring = false;
   private tree: TreeId = "power";
   private pickedSkill: SkillId | "" = "";
   private promoting: ReturnType<typeof setTimeout> | undefined;
@@ -252,6 +255,19 @@ export class UI {
         this.close(true);
         this.show();
         game.play();
+        break;
+      case "where":
+        audio.tap();
+        this.touring = v === "places";
+        this.draw();
+        break;
+      case "park":
+        if (p.moveTo(v as StadiumId)) {
+          game.dress();
+          audio.chime(STADIUM[p.data.park].tune, 0.09, 0.12);
+          game.buzz(15);
+        } else audio.deny();
+        this.draw();
         break;
       case "powers":
         audio.tap();
@@ -585,7 +601,7 @@ export class UI {
     const ft = f.feet;
     this.text(this.el.mph, num(mph));
     this.text(this.el.picked, String(f.coins + f.gems * 8));
-    this.text(this.el.where, BIOMES[f.furthestBiome].name);
+    this.text(this.el.where, ROUTE[f.furthestBiome].name);
     if (run) {
       const h = run.hud(f);
       this.text(this.el.feet, h.value);
@@ -646,7 +662,7 @@ export class UI {
   }
 
   place(index: number, isNew: boolean): void {
-    const b = BIOMES[index];
+    const b = ROUTE[index];
     const e = this.el.place;
     e.innerHTML = `${isNew ? "<small>New place</small>" : ""}<b>${b.name}</b><span>${b.blurb}</span>`;
     e.className = "place";
@@ -657,6 +673,10 @@ export class UI {
   }
 
   /** Announces the world event as the pitcher gets ready. */
+  /** The ballpark's name, as the batter walks up. */
+  arrive(name: string): void {
+    this.hint(name, 1500);
+  }
   event(d: EventDef): void {
     const e = this.el.place;
     e.innerHTML = `<small>World event</small><b>${d.name}</b><span>${d.text}</span>`;
@@ -855,7 +875,7 @@ export class UI {
   }
 
   private get drawn(): string {
-    return `${this.panelOpen} ${this.slot} ${this.loot.view} ${this.view} ${this.skilling} ${this.tree}`;
+    return `${this.panelOpen} ${this.slot} ${this.loot.view} ${this.view} ${this.skilling} ${this.tree} ${this.touring}`;
   }
   private draw(bought = ""): void {
     if (!this.panelOpen) return;
@@ -868,7 +888,11 @@ export class UI {
         : "";
     const p = this.panelOpen;
     const body = {
-      modes: () => this.runs.panel(),
+      modes: () =>
+        `<div class="seg" role="group" aria-label="Play section"><button data-a="where" data-v="" aria-pressed="${!this.touring}">Modes</button><button data-a="where" data-v="places" aria-pressed="${this.touring}">Ballparks</button></div>` +
+        (this.touring
+          ? `<div class="scroll">${parksPanel(this.game.progress.data)}</div>`
+          : this.runs.panel()),
       upgrades: () => this.upgrades(bought),
       packs: () => this.loot.packs(),
       gear: () =>

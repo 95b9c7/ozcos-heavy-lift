@@ -37,6 +37,10 @@ export interface Biome {
   blurb: string;
 }
 
+/**
+ * The way out, in order. `ft` and `len` never change, so distance means the same thing everywhere.
+ * What stands in each stretch comes from ROUTE.
+ */
 export const BIOMES: Biome[] = [
   {
     id: "field",
@@ -673,3 +677,12 @@ export const BIOMES: Biome[] = [
     blurb: "Out of the park. Out of the galaxy.",
   },
 ];
+
+/**
+ * The places in play now, one for each stretch of BIOMES. Normally the very same list. It changes only
+ * between hits, through `setRoute`, and physics, terrain and scenery all read it.
+ */
+export const ROUTE: Biome[] = [...BIOMES];
+export function setRoute(places: readonly Biome[] = BIOMES): void {
+  BIOMES.forEach((b, i) => (ROUTE[i] = places[i] ?? b));
+}

@@ -6,6 +6,8 @@ import { ITEM } from "../config/equipment";
 import { MODES } from "../config/modes";
 import { PACK } from "../config/packs";
 import { RANKS, type RankDef, rankAt } from "../config/ranks";
+import { CHALLENGES } from "../config/challenges";
+import { STADIUMS } from "../config/stadiums";
 import { abbreviate as num, feet } from "../core/format";
 import { total } from "../sim/xp";
 import { type AttemptResult, upcoming } from "../state/progress";
@@ -31,6 +33,12 @@ export function rankProgress(xp: number): number {
   return next ? (xp - RANKS[n].xp) / (next.xp - RANKS[n].xp) : 1;
 }
 const prizes = (r: RankDef): string[] => [
+  ...(CHALLENGES.some((c) => RANKS[c.rank - 1] === r)
+    ? [`${icon("modes")}<span><b>Two career challenges</b></span>`]
+    : []),
+  ...STADIUMS.filter((s) => s.rank && RANKS[s.rank - 1] === r).map(
+    (s) => `${icon("park")}<span><b>${s.name}</b>, a new home field</span>`,
+  ),
   ...(r.xp ? [`${icon("powers")}<span><b>2</b> skill points</span>`] : []),
   ...(r.item
     ? [`${icon("gear")}<span><b>${ITEM[r.item].name}</b>, only from this rank</span>`]

@@ -1,9 +1,10 @@
 import type { AbilityId } from "./config/abilities";
 import { ABILITY } from "./config/abilities";
 import { PHYSICS, POWER_BOUNCE, TIMING } from "./config/balance";
-import { BIOMES } from "./config/biomes";
+import { ROUTE } from "./config/biomes";
 import { GEAR, UNIQUES } from "./config/cards";
 import { EVENT, type EventId } from "./config/events";
+import { STADIUM } from "./config/stadiums";
 import { SK, SKILL, TREE } from "./config/skills";
 import { PACK, PACK_COLORS, tierRank } from "./config/packs";
 import { SURFACES, objectDef } from "./config/objects";
@@ -99,7 +100,7 @@ export class Game {
     root: HTMLElement,
   ) {
     this.ui = new UI(root, this);
-    engine.dress(outfit(progress.data));
+    this.dress();
     engine.setQuality(progress.data.settings.quality);
     this.applySettings();
     engine.rig.camera.position.set(3, 1.4, 1.6);
@@ -146,7 +147,7 @@ export class Game {
     this.reset();
     this.phase = "home";
     this.engine.rig.set("home");
-    this.engine.dress(outfit(this.progress.data));
+    this.dress();
     this.callEvent();
     this.ui.home();
   }
@@ -154,6 +155,15 @@ export class Game {
   private callEvent(): void {
     this.event = this.run ? null : (this.debug.event ?? eventFor(this.progress.data));
     this.engine.event = this.event;
+  }
+
+  /** Clothes and ballpark, as saved. */
+  dress(): void {
+    const d = this.progress.data;
+    const park = this.run?.plan.park ?? d.park;
+    this.engine.visit(park);
+    this.engine.dress(outfit(d));
+    this.audio.venue = STADIUM[park].crowd;
   }
 
   private reset(): void {
@@ -198,7 +208,7 @@ export class Game {
     const far = this.subject.x > 60;
     const again = !!this.result || (this.run?.used ?? 0) > 0;
     this.reset();
-    this.engine.dress(outfit(this.progress.data));
+    this.dress();
     this.engine.world.setSeed(this.progress.data.worldSeed);
     this.callEvent();
     const { ghost, settings } = this.progress.data;
@@ -214,9 +224,30 @@ export class Game {
     this.newPitch();
     // Back at the plate from the results, there is nothing to walk up to.
     if (again) this.clock = -0.1;
+
     if (this.run instanceof TargetRun) this.engine.targets.show(this.run.targets);
     this.ui.pitch(this.pitch);
     if (this.event) this.ui.event(EVENT[this.event]);
+    if (!again && (!this.run || this.run.plan.park)) this.walkUp();
+  }
+
+  /** The batter is announced, in the way each ballpark does it. */
+  private walkUp(): void {
+    const { tune, confetti, id, name } = STADIUM[this.engine.stadium.def.id];
+    if (id === "field") return;
+    this.audio.chime(tune, 0.09, 0.1);
+    this.ui.arrive(name);
+    this.engine.stadium.excitement = 0.8;
+    this.audio.crowd(0.35);
+    if (confetti)
+      for (const z of [-7, 7])
+        this.engine.fx.burst(16, 3, z, {
+          n: 26,
+          color: confetti,
+          speed: 9,
+          size: 0.22,
+          gravity: 5,
+        });
   }
 
   private newPitch(): void {
@@ -531,7 +562,7 @@ export class Game {
     this.update(dt, real);
     const f = this.flight;
     const ball = f && !f.done ? { ...this.subject } : null;
-    const biome = BIOMES[biomeIndexAt(this.subject.x)];
+    const biome = ROUTE[biomeIndexAt(this.subject.x)];
     this.engine.fx.update(
       dt,
       real,
@@ -972,7 +1003,7 @@ export class Game {
       this.audio.crowd(1);
     }
     if (d.role === "smash" || e.smashed) {
-      const color = e.id === "boulder" ? BIOMES[e.biome].rock : (d.debris ?? 0xffffff);
+      const color = e.id === "boulder" ? ROUTE[e.biome].rock : (d.debris ?? 0xffffff);
       fx.shatter(e.x, e.y, e.z, color, e.id === "fence" ? 40 : 20, f.vx);
       fx.burst(
         e.x,

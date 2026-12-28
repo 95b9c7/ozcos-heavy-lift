@@ -11,6 +11,7 @@ import type { Pitch } from "../sim/hitting";
 import type { Ghost } from "../sim/ghost";
 import { type PlayerStats, computeStats } from "../sim/stats";
 import { PACKS, type TierId } from "../config/packs";
+import { type StadiumId, stadiumNeeds } from "../config/stadiums";
 import { type SkillId, SKILL, blocked, legal, skillPoints, spent } from "../config/skills";
 import { XP, rankAt } from "../config/ranks";
 import { outfit } from "../sim/gear";
@@ -193,6 +194,14 @@ export class Progress {
     return true;
   }
 
+  /** Changes the home field, if it is open. */
+  moveTo(id: StadiumId): boolean {
+    if (stadiumNeeds(id, this.data)) return false;
+    this.data.park = id;
+    this.commit();
+    return true;
+  }
+
   // Skills
   get skillPoints(): number {
     return skillPoints(this.data.xp) - spent(this.data.skills);
@@ -360,6 +369,8 @@ export class Progress {
       xp: old.xp + XP.induction,
       rankSeen: old.rankSeen,
       skills: old.skills,
+      park: old.park,
+      trials: old.trials,
       streak: old.streak,
       bats: old.bats,
       powers: old.powers,

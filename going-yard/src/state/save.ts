@@ -23,6 +23,8 @@ import { PRESTIGE } from "../config/balance";
 import { BUILD_NAME, GOALS, type GoalId } from "../config/builds";
 import { UPGRADES, type UpgradeId } from "../config/upgrades";
 import { RANKS, XP } from "../config/ranks";
+import { STADIUM, type StadiumId, stadiumNeeds } from "../config/stadiums";
+import { CHALLENGES } from "../config/challenges";
 import { type SkillId, legal, skillPoints } from "../config/skills";
 import type { GearItem } from "../sim/gear";
 import { type Ghost, readGhost } from "../sim/ghost";
@@ -160,10 +162,14 @@ export interface SaveData {
   xp: number;
   /** The highest rank already celebrated, counted from 1. */
   rankSeen: number;
+  /** The home field. */
+  park: StadiumId;
   /** Learned skills, in an order that can be learned. They can be changed at any time, for free. */
   skills: SkillId[];
   /** Great or better swings in a row, for Perfect Rhythm. */
   streak: number;
+  /** Stars won in career challenges. */
+  trials: Record<string, number>;
   /** Classic hits with each bat, by its definition, and uses of each power. Never reset. */
   bats: Record<string, number>;
   powers: Partial<Record<AbilityId, number>>;
@@ -250,8 +256,10 @@ export function newSave(): SaveData {
     },
     xp: 0,
     rankSeen: 1,
+    park: "field",
     skills: [],
     streak: 0,
+    trials: {},
     bats: {},
     powers: {},
     settings: {
@@ -506,6 +514,15 @@ export function validate(raw: unknown): SaveData | null {
   s.xp = whole(src.xp, 0, 1e12);
   s.rankSeen = Math.min(RANKS.length, Math.max(1, whole(src.rankSeen, 1)));
   if (Array.isArray(src.skills)) s.skills = legal(src.skills, skillPoints(s.xp));
+  if (isObj(src.trials))
+    for (const c of CHALLENGES) {
+      const n = whole((src.trials as Record<string, unknown>)[c.id], 0, 3);
+      if (n) s.trials[c.id] = n;
+    }
+  if (typeof src.park === "string" && Object.hasOwn(STADIUM, src.park)) {
+    const park = src.park as StadiumId;
+    if (!stadiumNeeds(park, s)) s.park = park;
+  }
   s.streak = whole(src.streak, 0, 99);
   if (isObj(src.bats))
     for (const [id, n] of Object.entries(src.bats))

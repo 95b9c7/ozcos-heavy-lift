@@ -15,6 +15,8 @@ import {
   TWISTS,
   type TwistId,
 } from "../config/modes";
+import { CHALLENGE } from "../config/challenges";
+import type { StadiumId } from "../config/stadiums";
 import { STARTERS } from "../config/equipment";
 import type { ObjectId } from "../config/objects";
 import { UPGRADES, type UpgradeId } from "../config/upgrades";
@@ -38,6 +40,10 @@ export interface Plan {
   level: number;
   /** The date, for a daily challenge. */
   daily?: string;
+  /** A career challenge. */
+  challenge?: string;
+  /** Played here and not at the home field. */
+  park?: StadiumId;
 }
 
 /** How one swing went. */
@@ -503,6 +509,19 @@ export class LongRun extends Run {
   }
 }
 
+export function challengePlan(id: string): Plan {
+  const c = CHALLENGE[id];
+  return {
+    mode: c.mode,
+    seed: c.seed,
+    twist: c.twist,
+    powers: [...c.powers],
+    goals: c.goals,
+    level: c.level ?? 0,
+    challenge: id,
+    park: c.park,
+  };
+}
 export function makeRun(plan: Plan): Run {
   switch (plan.mode) {
     case "derby":

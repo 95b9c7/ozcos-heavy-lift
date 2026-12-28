@@ -6,6 +6,7 @@ import {
   type ModeId,
   STAR_PAY,
 } from "../config/modes";
+import { CHALLENGE, challengeTokens } from "../config/challenges";
 import { TIERS, type TierId } from "../config/packs";
 import { payoutFor } from "../sim/economy";
 import type { Run } from "../sim/modes";
@@ -39,7 +40,7 @@ const prizePack = (s: SaveData): TierId =>
 
 /** What a finished run pays. Classic records, swing totals and awards are never touched. */
 export function settleRun(s: SaveData, run: Run): RunResult {
-  const { mode, daily } = run.plan;
+  const { mode, daily, challenge } = run.plan;
   const m = s.modes;
   const stars = run.stars;
   const unit = typicalHit(s);
@@ -48,7 +49,17 @@ export function settleRun(s: SaveData, run: Run): RunResult {
   let pack: TierId | null = null;
   let previousBest = 0;
   let newStars = 0;
-  if (daily) {
+  if (challenge) {
+    const { rank } = CHALLENGE[challenge];
+    const had = s.trials[challenge] ?? 0;
+    previousBest = had;
+    for (let i = had; i < stars; i++) {
+      tokens += challengeTokens(rank, i);
+      if (i === 2) pack = prizePack(s);
+      newStars++;
+    }
+    if (stars > had) s.trials[challenge] = stars;
+  } else if (daily) {
     const old = m.daily[daily];
     previousBest = old?.score ?? 0;
     // Dates that have been forgotten count as already played, so turning the clock back pays nothing.
@@ -84,12 +95,12 @@ export function settleRun(s: SaveData, run: Run): RunResult {
   s.coins += coins;
   s.stats.totalCoins += coins;
   // A daily that has nothing left to pay gives no XP either, so it can't be repeated for it.
-  const xp = daily ? newStars * (XP.star + XP.dailyStar) : stars * XP.star;
+  const xp = daily || challenge ? newStars * (XP.star + XP.dailyStar) : stars * XP.star;
   s.xp += xp;
   s.loot.tokens += tokens;
   s.loot.tokensEarned += tokens;
   if (pack) s.loot.packs[pack]++;
-  const now = daily ? (m.daily[daily]?.score ?? 0) : m.best[mode];
+  const now = challenge ? 0 : daily ? (m.daily[daily]?.score ?? 0) : m.best[mode];
   return {
     score: run.score,
     stars,

@@ -60,6 +60,8 @@ src/game.ts  connects them and owns the frame loop
   or ten-minute flights. Distances are arcade thresholds, not astronomy.
 - **World events can't be rerolled.** One Classic hit in eight has one, worked out from the save's world
   seed and its count of finished hits. Reloading or missing changes nothing. See `config/events.ts`.
+- **Ballparks are only for looks.** `config/stadiums.ts` holds colours, light and unlocks, and
+  `render/venues.ts` builds each one. A `skin` replaces the scenery around the first field.
 - **Career rank only goes up.** XP is separate from records and coins, and an induction leaves it alone.
   Every number is in `config/ranks.ts`.
 - **Skills are rules, not numbers.** `config/skills.ts` has the four trees and every figure they use;
@@ -129,6 +131,8 @@ tokens and packs. Numbers live in `src/config/modes.ts`.
 - **The daily challenge** is made from the device's date: mode, twist, powers, goals, pitches and world.
   Each star pays once per date. There is no server, so scores aren't verified and nothing claims they
   are. Raise `DAILY_VERSION` if a physics change would alter a day.
+- **Career challenges** are fixed plans in `config/challenges.ts`, two for each rank from Minor League.
+  `npx tsx tools/challenges.ts 40` plays bots through them to set the goals.
 - **Sandbox** uses your own gear and saves nothing. A test compares the save before and after.
 
 `npx tsx tools/modes.ts <mode> 60` plays bots through a mode and prints scores, stars and length.

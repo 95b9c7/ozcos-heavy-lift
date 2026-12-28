@@ -9,6 +9,9 @@ import {
   type ModeId,
   TWISTS,
 } from "../config/modes";
+import { CHALLENGE, CHALLENGES, challengeTokens } from "../config/challenges";
+import { RANKS } from "../config/ranks";
+import { rankBadge } from "./career";
 import { PACK } from "../config/packs";
 import { abbreviate as num, feet } from "../core/format";
 import type { Game } from "../game";
@@ -18,6 +21,7 @@ import {
   SandboxRun,
   type Swing,
   TrickRun,
+  challengePlan,
   dailyPlan,
   dayKey,
   freePlan,
@@ -72,6 +76,11 @@ export class RunsUI {
     switch (a) {
       case "run":
         this.begin(freePlan(v as ModeId, this.seed(), modeLevel(this.save, v as ModeId)));
+        return true;
+      case "trial":
+        if (CHALLENGE[v] && this.game.progress.rank >= CHALLENGE[v].rank)
+          this.begin(challengePlan(v));
+        else game.audio.deny();
         return true;
       case "daily":
         this.begin(dailyPlan(v || dayKey()));
@@ -191,7 +200,23 @@ export class RunsUI {
       })
       .join("");
     return `<div class="scroll">${daily}
-      <h3 class="sub">Play any time</h3><p class="lead">Everyone gets the same club gear here, so your score is all skill. Your own gear, coins and records stay as they are.</p><ul class="ups mode-list">${cards}</ul>${this.sandbox()}</div>`;
+      ${this.trials()}<h3 class="sub">Play any time</h3><p class="lead">Everyone gets the same club gear here, so your score is all skill. Your own gear, coins and records stay as they are.</p><ul class="ups mode-list">${cards}</ul>${this.sandbox()}</div>`;
+  }
+
+  /** Career challenges, up to the first rank still ahead. */
+  private trials(): string {
+    const { rank } = this.game.progress;
+    const next = CHALLENGES.find((c) => c.rank > rank)?.rank;
+    const won = this.save.trials;
+    const rows = CHALLENGES.filter((c) => c.rank <= rank)
+      .reverse()
+      .map((c) => {
+        const n = won[c.id] ?? 0;
+        return `<li class="mode"><div>${rankBadge(c.rank)}</div><div class="up-text"><h3>${c.name}</h3><p>${c.text}</p><p class="mode-line">${stars(n)}<b>${MODE[c.mode].name}</b></p>${n < 3 ? `<p class="soft">Next star: ${challengeTokens(c.rank, n)} tokens${n === 2 ? " and a pack" : ""}</p>` : ""}</div>
+          <button class="price go" data-a="trial" data-v="${c.id}" aria-label="Play ${c.name}">Play</button></li>`;
+      })
+      .join("");
+    return `<h3 class="sub">Career challenges</h3><p class="lead">Set pieces in the big ballparks, with club gear. Every star pays once.</p>${rows ? `<ul class="ups mode-list">${rows}</ul>` : ""}${next ? `<p class="need">${icon("lock")} Two more at ${RANKS[next - 1].name}</p>` : ""}`;
   }
 
   private sandbox(): string {
@@ -270,25 +295,28 @@ export class RunsUI {
     const d = MODE[run.plan.mode];
     const daily = run.plan.daily;
     const trick = run instanceof TrickRun;
+    const trial = run.plan.challenge ? CHALLENGE[run.plan.challenge] : null;
     const next = run.plan.goals.find((g) => g > r.score);
     const head = trick
       ? r.stars === 3
         ? "Set cleared"
         : `${r.stars} of 3`
       : `${feet(r.score)} <small>${d.unit}</small>`;
-    const line = r.record
-      ? trick
-        ? "The next set is harder"
-        : `New best! Was ${feet(r.previousBest)}`
-      : next && !trick
-        ? `${feet(next - r.score)} more for ${r.stars + 1} ${r.stars ? "stars" : "star"}`
-        : !trick && r.previousBest
-          ? `Best ${feet(Math.max(r.previousBest, r.score))}`
-          : r.stars === 3
-            ? trick
-              ? "The next set is harder"
-              : "Three stars!"
-            : "Finish all three for the next set";
+    const more = next ? next - r.score : 0;
+    const again = trial ? "Finish all three to win it" : "Finish all three for the next set";
+    const line = trick
+      ? r.stars === 3
+        ? trial
+          ? "All three, and they'll talk about it for years"
+          : "The next set is harder"
+        : again
+      : r.record
+        ? `New best! Was ${feet(r.previousBest)}`
+        : more
+          ? `${feet(more)} more for ${r.stars + 1} ${r.stars ? "stars" : "star"}`
+          : r.previousBest && !trial
+            ? `Best ${feet(Math.max(r.previousBest, r.score))}`
+            : "Three stars!";
     const news = [
       ...(r.xp
         ? [`<li class="pk">${icon("trophy")}<span><b>${r.xp} Career XP</b></span></li>`]
@@ -314,10 +342,10 @@ export class RunsUI {
             `<tr class="${s.tone}"><td>${d.id === "survival" ? `Swing ${i + 1}` : i + 1}. ${s.title}</td><td>${s.detail}</td></tr>`,
         );
     this.sheet.innerHTML = `
-      <div class="res-head"><span class="chip" style="--c:#f7c331">${daily ? "Daily: " : ""}${d.name}</span><h2>${head}</h2>${stars(r.stars, true)}<p>${line}</p></div>
+      <div class="res-head"><span class="chip" style="--c:#f7c331">${daily ? "Daily: " : ""}${trial?.name ?? d.name}</span><h2>${head}</h2>${stars(r.stars, true)}<p>${line}</p></div>
       <div class="scroll">${news ? `<ul class="news">${news}</ul>` : ""}<table class="pay log"><tbody>${rows.join("")}</tbody></table></div>
-      <div class="earned">${icon("coin")}<b data-c="coins">0</b><span>${r.coins || !daily ? "earned" : "today's stars are already paid"}</span></div>
-      <div class="two"><button class="big alt" data-a="open" data-v="modes">Modes</button><button class="big" data-a="${daily ? "daily" : "run"}" data-v="${daily ?? d.id}">Again</button></div>
+      <div class="earned">${icon("coin")}<b data-c="coins">0</b><span>${r.coins || (!daily && !trial) ? "earned" : trial ? "challenges pay in tokens" : "today's stars are already paid"}</span></div>
+      <div class="two"><button class="big alt" data-a="open" data-v="modes">Modes</button><button class="big" data-a="${daily ? "daily" : trial ? "trial" : "run"}" data-v="${daily ?? trial?.id ?? d.id}">Again</button></div>
       <div class="links"><button class="link" data-a="home" data-v="">Clubhouse</button>${r.pack ? `<button class="link" data-a="open" data-v="packs">Open packs</button>` : ""}</div>`;
     this.hooks.count(this.sheet.querySelector<HTMLElement>("[data-c=coins]")!, r.coins);
   }

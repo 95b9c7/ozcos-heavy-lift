@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { BIOMES, type Biome } from "../config/biomes";
+import { type Biome, ROUTE } from "../config/biomes";
 import { clamp, lerp, noise2, smooth } from "../core/math";
 import { Rng, hash2 } from "../core/rng";
 import { BIOME_START, biomeIndexAt, biomeMix } from "../sim/distance";
@@ -138,14 +138,13 @@ function makeSky(): THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial> {
 }
 
 interface PlanetSpec {
-  biomes: Record<number, [dx: number, dy: number, dz: number, size: number]>;
+  biomes: Record<string, [dx: number, dy: number, dz: number, size: number]>;
   a: number;
   b: number;
   c: number;
   bands: number;
   ring?: number;
 }
-const at = (id: string) => BIOMES.findIndex((b) => b.id === id);
 /** Bodies in the sky, placed by direction from the camera for each environment that shows them. */
 const PLANETS: PlanetSpec[] = [
   {
@@ -153,7 +152,11 @@ const PLANETS: PlanetSpec[] = [
     b: 0x49b06a,
     c: 0xffffff,
     bands: 0,
-    biomes: { [at("space")]: [1, 0.1, -0.36, 260], [at("moon")]: [1, 0.36, 0.2, 90] },
+    biomes: {
+      space: [1, 0.1, -0.36, 260],
+      moon: [1, 0.36, 0.2, 90],
+      "home-lunar": [1, 0.42, 0.3, 120],
+    },
   },
   {
     a: 0xffb36a,
@@ -161,14 +164,14 @@ const PLANETS: PlanetSpec[] = [
     c: 0xfff0c8,
     bands: 1,
     ring: 0xffe0b0,
-    biomes: { [at("alien")]: [1, 0.34, 0.16, 120] },
+    biomes: { alien: [1, 0.34, 0.16, 120] },
   },
   {
     a: 0x9ad8ff,
     b: 0x6a8fe8,
     c: 0xffffff,
     bands: 0,
-    biomes: { [at("alien")]: [1, 0.2, -0.3, 40] },
+    biomes: { alien: [1, 0.2, -0.3, 40] },
   },
   {
     a: 0x7a3fd8,
@@ -176,7 +179,7 @@ const PLANETS: PlanetSpec[] = [
     c: 0xffc0f4,
     bands: 1,
     ring: 0x9ff4ff,
-    biomes: { [at("interstellar")]: [1, 0.3, -0.12, 150] },
+    biomes: { interstellar: [1, 0.3, -0.12, 150], "home-cosmic": [1, 0.4, 0.34, 130] },
   },
 ];
 
@@ -207,6 +210,7 @@ export class World {
   private readonly pool: InstancePool;
   private readonly planets: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[] = [];
   private readonly rings: (THREE.Mesh | null)[] = [];
+  private home: Biome | null = null;
   private readonly index: THREE.BufferAttribute;
   private readonly mix = { a: 0, b: 0, t: 0 };
 
@@ -240,6 +244,17 @@ export class World {
     this.sun.shadow.normalBias = 0.12;
     this.sun.shadow.bias = -0.0006;
     this.makePlanets(scene);
+  }
+
+  /** What a stretch looks like: the route's place there, or the home field's own scenery. */
+  private land(i: number): Biome {
+    // On another world, the first streets are part of it too.
+    return this.home && (i === 0 || (i === 1 && this.home.stars === 1)) ? this.home : ROUTE[i];
+  }
+  /** Changes the scenery. The caller has already set the route. */
+  travel(home: Biome | null): void {
+    this.home = home;
+    this.clear();
   }
 
   setSeed(seed: number): void {
@@ -291,24 +306,36 @@ export class World {
 
   private light(x: number, camera: THREE.Camera, focus: THREE.Vector3): void {
     const { a: ia, b: ib, t } = biomeMix(x + 20, this.mix);
-    const a = BIOMES[ia];
-    const b = BIOMES[ib];
+    const a = this.land(ia);
+    const b = this.land(ib);
     const u = this.sky.material.uniforms;
     mixColor(u.uTop.value, a.sky[0], b.sky[0], t);
     mixColor(u.uHorizon.value, a.sky[1], b.sky[1], t);
     mixColor(u.uSun.value, a.sun, b.sun, t);
+    u.uStars.value = lerp(a.stars ?? 0, b.stars ?? 0, t);
+    u.uNebula.value = lerp(a.nebula ?? 0, b.nebula ?? 0, t);
+    this.sun.intensity = lerp(a.light, b.light, t);
+    this.hemi.intensity = lerp(a.ambient, b.ambient, t);
+    const { home } = this;
+    // The home field's own light follows the ball for a while, so night never snaps to day.
+    const near = home ? 1 - smooth(70, 620, x) : 0;
+    if (home && near > 0) {
+      u.uTop.value.lerp(cc.set(home.sky[0]), near);
+      u.uHorizon.value.lerp(cc.set(home.sky[1]), near);
+      u.uSun.value.lerp(cc.set(home.sun), near);
+      u.uStars.value = lerp(u.uStars.value, home.stars ?? 0, near);
+      u.uNebula.value = lerp(u.uNebula.value, home.nebula ?? 0, near);
+      this.sun.intensity = lerp(this.sun.intensity, home.light, near);
+      this.hemi.intensity = lerp(this.hemi.intensity, home.ambient, near);
+    }
     if (this.tint.amount > 0.001) {
       const { top, horizon, light, amount } = this.tint;
       u.uTop.value.lerp(cc.set(top), amount);
       u.uHorizon.value.lerp(cc.set(horizon), amount);
       u.uSun.value.lerp(cc.set(light), amount);
     }
-    u.uStars.value = lerp(a.stars ?? 0, b.stars ?? 0, t);
-    u.uNebula.value = lerp(a.nebula ?? 0, b.nebula ?? 0, t);
     this.fog.color.copy(u.uHorizon.value);
     this.sun.color.copy(u.uSun.value);
-    this.sun.intensity = lerp(a.light, b.light, t);
-    this.hemi.intensity = lerp(a.ambient, b.ambient, t);
     this.hemi.color.copy(u.uTop.value).lerp(cc.set(0xffffff), 0.72);
     mixColor(this.hemi.groundColor, a.ground[1], b.ground[1], t).lerp(cc.set(0xffffff), 0.3);
     this.sun.position.set(focus.x - 46, focus.y + 96, focus.z + 52);
@@ -316,8 +343,8 @@ export class World {
     this.sky.position.copy(camera.position);
 
     PLANETS.forEach((p, i) => {
-      const pa = p.biomes[ia];
-      const pb = p.biomes[ib];
+      const pa = p.biomes[a.id];
+      const pb = p.biomes[b.id];
       const mesh = this.planets[i];
       const alpha = (pa ? 1 - t : 0) + (pb ? t : 0);
       mesh.visible = alpha > 0.01;
@@ -438,8 +465,8 @@ export class World {
     for (let s = 0; s <= SEG_X; s++) {
       const x = x0 + (s * CHUNK) / SEG_X;
       biomeMix(Math.max(0, x), mix);
-      const a = BIOMES[mix.a];
-      const b = BIOMES[mix.b];
+      const a = this.land(mix.a);
+      const b = this.land(mix.b);
       const t = mix.t;
       const f = (k: "water" | "glow" | "stripes") => lerp(a[k] ?? 0, b[k] ?? 0, t);
       const ra = roadColor(a);
@@ -506,7 +533,7 @@ export class World {
           [mix.a, 1 - mix.t],
           [mix.b, mix.t],
         ]) {
-      const b = BIOMES[idx];
+      const b = this.land(idx);
       for (const [id, per, z0, z1, s0, s1] of b.props) {
         const expect = per * weight * (z0 > 45 ? this.density : 0.5 + this.density * 0.5);
         for (const side of [-1, 1]) {
@@ -520,6 +547,8 @@ export class World {
             const s = rng.range(s0, s1);
             const big = BIG.has(id) ? 7 * s : 0;
             if (x < 100 && (x - 0) ** 2 + z * z < 100 * 100 && Math.abs(z) < x + 40) continue;
+            // A bigger ballpark needs the ground behind its fence.
+            if (this.home && x < 142 && Math.abs(z) < 72) continue;
             if (landmarkHere && Math.abs(z) > 12 && Math.abs(z) < 40 && side > 0 && big) continue;
             if (
               big &&
@@ -542,7 +571,7 @@ export class World {
         }
       }
       // High clouds, while there is still weather.
-      if (idx < at("future") && rng.chance(0.75 * weight)) {
+      if (!b.stars && !(this.home?.stars && x0 < 700) && rng.chance(0.75 * weight)) {
         const side = rng.pick([-1, 1]);
         put(
           "cloudPuff",
@@ -564,8 +593,8 @@ export class World {
     taken: [number, number, number][],
   ): boolean {
     let here = false;
-    BIOMES.forEach((b, i) => {
-      if (!b.landmark) return;
+    ROUTE.forEach((b, i) => {
+      if (!b.landmark || (i === 1 && this.home?.stars === 1)) return;
       const l = LANDMARKS[b.landmark];
       const first = BIOME_START[i] + Math.min(b.len, 1100) * 0.55;
       const n = l.every ? Math.max(0, Math.floor((x0 - first) / l.every) + 1) : 0;
@@ -580,7 +609,7 @@ export class World {
   }
 
   biomeAt(x: number): Biome {
-    return BIOMES[biomeIndexAt(x)];
+    return this.land(biomeIndexAt(x));
   }
 }
 const roadColor = (b: Biome) =>

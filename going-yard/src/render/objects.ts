@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { BIOMES } from "../config/biomes";
+import { ROUTE } from "../config/biomes";
 import type { WorldObject } from "../sim/flight";
 import { MODEL_DROP, OBJECT_MODELS } from "./models";
 import { InstancePool } from "./pool";
@@ -26,7 +26,7 @@ export class ObjectsView {
     for (const w of objects) {
       if (w.gone || w.id === "fence") continue;
       let model: string = w.id;
-      const biome = BIOMES[w.biome];
+      const biome = ROUTE[w.biome];
       if (w.tier) model = "pack-" + w.tier;
       if (w.id === "tree" && biome.id === "mountains") model = "treeSnow";
       const drop = MODEL_DROP[w.id] ?? 0;

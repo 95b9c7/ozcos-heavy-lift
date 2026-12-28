@@ -171,15 +171,26 @@ describe("skills in flight", () => {
     expect(label(["reader"], 1e9).total).toBeGreaterThan(plain.total);
   });
   it("scout brings more packs, but not many more", () => {
+    const path: [number, number][] = Array.from({ length: 20 }, (_, i) => [100 + i * 10, 30]);
     const packs = (skills: SkillId[]) => {
+      const stats = computeStats({ ...save, skills });
+      const f = new Flight(launchFor("great", 0, stats, new Rng(1)), stats, 9, []);
+      const inside = f as unknown as {
+        packsPlaced: number;
+        placePack(path: [number, number][], from: number): void;
+      };
       let n = 0;
-      for (let seed = 0; seed < 160; seed++)
-        n += (fly(skills, seed).f as unknown as { packsPlaced: number }).packsPlaced;
+      for (let i = 0; i < 20_000; i++) {
+        inside.packsPlaced = 0;
+        inside.placePack(path, 0);
+        n += inside.packsPlaced;
+        f.objects.length = 0;
+      }
       return n;
     };
     const [a, b] = [packs([]), packs(["scout"])];
-    expect(b).toBeGreaterThan(a);
-    expect(b).toBeLessThan(a * 2 + 5);
+    expect(b / a).toBeGreaterThan(1.3);
+    expect(b / a).toBeLessThan(1.7);
   });
   it("second chance forgives one tap that came too soon", () => {
     const land = (skills: SkillId[]) => {

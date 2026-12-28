@@ -9,6 +9,7 @@ import { ImpactFrames } from "./impact";
 import { Effects } from "./fx";
 import { GhostView } from "./ghost";
 import { EVENT, type EventId } from "../config/events";
+import { STADIUM, type StadiumId, homeSkin } from "../config/stadiums";
 import { makePropMaterial, uTime } from "./materials";
 import { ObjectsView } from "./objects";
 import { makeBall } from "./ball";
@@ -39,7 +40,7 @@ export class Engine {
   readonly fx: Effects;
   readonly impact = new ImpactFrames();
   readonly ball: BallView;
-  readonly stadium: Stadium;
+  stadium: Stadium;
   readonly targets: TargetsView;
   readonly ghost: GhostView;
   /** The world event in the sky, if any. It fades in and out. */
@@ -84,10 +85,7 @@ export class Engine {
     this.targets = new TargetsView(this.scene);
     this.ghost = new GhostView(this.scene);
     this.ball = new BallView(this.scene);
-    this.stadium = new Stadium(
-      this.prop,
-      Math.min(8, this.renderer.capabilities.getMaxAnisotropy()),
-    );
+    this.stadium = this.build("field");
     this.batter.group.position.set(0, 0, -1.12);
     this.pitcher.group.position.set(18.4, 0.24, 0);
     this.pitcher.group.rotation.y = Math.PI;
@@ -96,6 +94,19 @@ export class Engine {
     this.resize();
     this.impact.warm(this.renderer);
     new ResizeObserver(() => this.resize()).observe(host);
+  }
+
+  private build(id: StadiumId): Stadium {
+    const sharp = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    return new Stadium(this.prop, sharp, STADIUM[id]);
+  }
+  /** Moves home plate to another ballpark. Does nothing if it is already there. */
+  visit(id: StadiumId): void {
+    if (id === this.stadium.def.id) return;
+    this.stadium.dispose();
+    this.stadium = this.build(id);
+    this.scene.add(this.stadium.group);
+    this.world.travel(homeSkin(id));
   }
 
   setQuality(q: Settings["quality"]): void {
@@ -156,7 +167,7 @@ export class Engine {
   /** Takes card and shop ids, never the ids of single copies: see `outfit()`. */
   dress(equipped: Record<string, string>): void {
     this.batter.dress(equipped as never);
-    this.pitcher.dress({ ...STARTERS, uniform: "uni-road" });
+    this.pitcher.dress({ ...STARTERS, uniform: this.stadium.def.pitcher });
     const trail = GEAR[equipped.trail].look;
     this.hitLook = GEAR[equipped.impact].look;
     this.ball.dress(equipped.ball, GEAR[equipped.ball].look);

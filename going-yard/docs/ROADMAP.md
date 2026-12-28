@@ -217,8 +217,8 @@ ones most worth checking by hand.
 - [x] Save version 5. Older saves start at a rank estimated from what they had already done
 - [x] Debug: grant XP, set a rank. `npx tsx tools/ranks.ts regular 120` for pacing
 - [x] Four skill trees, with points from career rank
-- [ ] Stadiums, starting with the High School field at rank 2
-- [ ] Career challenges from Minor League
+- [x] Nine ballparks, looks and sound only
+- [x] Fourteen career challenges, two for each rank from Minor League
 
 ### Ranks
 
@@ -233,8 +233,7 @@ that retire at every chance:
 | Regular | 4           | 12      | 24    | 40    | 67 (0.9 h) | 111 (1.8 h) |
 | Expert  | 2           | 7       | 13    | 29    | 51 (0.8 h) | 93 (1.5 h)  |
 
-The top three ranks were not simulated. The ladder lists only rewards that exist. Trees, stadiums and
-challenges join it as they are built.
+The top three ranks were not simulated. The ladder lists only rewards that exist.
 
 ### Skill trees
 
@@ -255,6 +254,24 @@ Precision looks weak here because bots tap with fixed skill. Its best skills (Ab
 Chance, Sweet Eye) help a person's timing, which a bot can't show. Skills are not used in the modes that
 lend everyone the same gear. The balance bots play without skills, so careers in the tables above are the
 slow case.
+
+### Ballparks
+
+Neighborhood Field, then Eastside High (rank 2), Ivy College Yard (3), Bottlecap Park (4), Skyline Stadium
+(5), Championship Arena (7), Hall of Fame Grounds (first induction), Tranquility Park (hit a ball to the
+Moon) and Cosmic Arena (rank 9). Each has its own buildings, crowd, grass, light, sky, pitcher's uniform,
+crowd volume and walk-up tune. None changes the ball's flight, and there is nothing to upgrade.
+
+One ballpark exists at a time and the last one is thrown away. The biggest, Championship Arena, draws 245,000
+triangles against 169,000 at the first field, in the same number of draw calls. Upper decks use simple
+people. Night follows the ball for the first 600 units and then fades into the day.
+
+### Career challenges
+
+Fixed set pieces in `config/challenges.ts`, played with club gear in the big ballparks. They reuse the
+mode rules, so there is one scoring system. Stars pay tokens, a pack for the third, and XP, once each.
+Goals come from `npx tsx tools/challenges.ts 40`: one star for most people, two for a regular player
+and three for about one expert run in three.
 
 ## Soundtrack: "Out of the Park"
 
@@ -299,6 +316,7 @@ None of this has been done. Use one recent iPhone (Safari) and one mid-range And
 - [ ] The ghost is easy to tell from the ball, and event banners don't distract from the pitch
 - [ ] The promotion screen appears at a good moment and doesn't interrupt a quick "Again"
 - [ ] Absolute Focus slows time gently and does not feel like a stutter
+- [ ] Championship Arena keeps a steady frame rate on an older phone
 - [ ] Vibration on Android. iPhones have none in Safari
 - [ ] Finding a build finishes within about ten seconds and the screen keeps moving
 - [ ] Target Practice: the drop feels fair, and the ring is easy to follow

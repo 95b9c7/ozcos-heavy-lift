@@ -279,8 +279,11 @@ export class GameAudio {
       this.hiss(1.4, { freq: 300, to: 5000, vol: 0.22, attack: 0.5, q: 0.6 });
     }
   }
+  /** How loud this ballpark gets. */
+  venue = 1;
   crowd(level: number): void {
     if (!this.ctx) return;
+    level *= this.venue;
     const g = this.crowdBed.gain;
     const t = this.ctx.currentTime;
     g.cancelScheduledValues(t);

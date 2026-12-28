@@ -1,11 +1,11 @@
-import { BIOMES } from "../config/biomes";
+import { ROUTE } from "../config/biomes";
 import { lerp, noise2, smooth } from "../core/math";
 import { type BiomeMix, biomeMix } from "./distance";
 
 const mix: BiomeMix = { a: 0, b: 0, t: 0 };
 
 function relief(i: number, x: number, z: number): number {
-  const b = BIOMES[i];
+  const b = ROUTE[i];
   let h = 0;
   if (b.roll) h += (noise2(x * 0.017 + i * 9, z * 0.012 + 40) - 0.5) * 2 * b.roll;
   if (b.edge) {

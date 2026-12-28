@@ -380,6 +380,14 @@ async function career() {
   check((await saved()).skills.join() === "heavyImpact", "and is saved");
   await page.screenshot({ path: "shots/skills.png" });
   await tap(".panel [data-a=close]");
+  await tap("[data-a=open][data-v=modes]");
+  await tap("[data-a=where][data-v=places]");
+  check((await page.locator(".park").count()) === 9, "nine ballparks are listed");
+  check((await page.locator("[data-a=park][data-v=cosmic]").count()) === 0, "far ones are locked");
+  await tap("[data-a=park][data-v=highschool]");
+  check((await saved()).park === "highschool", "and an open one can be home");
+  await page.screenshot({ path: "shots/parks.png" });
+  await tap(".panel [data-a=close]");
   await tap(".home [data-a=play]");
   check(await swing(page), "a hit");
   await page.waitForSelector(".sheet:not([hidden]) .xp", { timeout: 90_000 });

@@ -24,6 +24,7 @@ import {
 import { Rng } from "../core/rng";
 import { itemMods, modValue, outfit, rollPack } from "../sim/gear";
 import { RANKS } from "../config/ranks";
+import { STADIUMS, type StadiumId } from "../config/stadiums";
 import { SKILLS } from "../config/skills";
 import { computeStats } from "../sim/stats";
 import * as loot from "../state/loot";
@@ -55,7 +56,7 @@ export function mountDebug(game: Game): void {
     <p><select data-s="set">${SETS.map((s) => `<option value="${s.id}">${s.name}</option>`).join("")}</select><button data-l="set">Wear 4+ of set</button></p>
     <p><b>Career</b> <input data-s="rings" type="number" min="0" value="10"><button data-l="rings">Set rings</button><button data-l="inducted">Set inductions</button><button data-l="ready">Reach the Hall bar</button></p>
     <p><select data-s="goal">${GOALS.map((g) => `<option value="${g.id}">${g.name}</option>`).join("")}</select><button data-l="advise">Best build</button><button data-l="styles">Compare strategies</button></p>
-    <p><b>Rank</b> <input data-s="xp" type="number" value="1000"><button data-l="xp">+ XP</button><select data-s="rank">${RANKS.map((r, i) => `<option value="${i}">${r.name}</option>`).join("")}</select><button data-l="rank">Set, and celebrate</button><button data-l="allskills">All skills (this session)</button><button data-l="noskills">Clear skills</button></p>
+    <p><b>Rank</b> <input data-s="xp" type="number" value="1000"><button data-l="xp">+ XP</button><select data-s="rank">${RANKS.map((r, i) => `<option value="${i}">${r.name}</option>`).join("")}</select><button data-l="rank">Set, and celebrate</button><select data-s="park">${STADIUMS.map((s) => `<option value="${s.id}">${s.name}</option>`).join("")}</select><button data-l="park">Visit</button><button data-l="allskills">All skills (this session)</button><button data-l="noskills">Clear skills</button></p>
     <p><button data-l="migrate">Test migrations</button><button data-l="perf">Performance</button><button data-l="tips">Reset tips</button></p>
     <p><button data-l="music">Music lab</button></p>
     <p><b>Events</b> <select data-s="event"><option value="">Real schedule</option>${EVENTS.map((e) => `<option value="${e.id}">${e.name}</option>`).join("")}</select><button data-l="event">Force</button><button data-l="events">Next 40 hits</button><button data-l="noghost">Forget ghost</button></p>
@@ -69,7 +70,7 @@ export function mountDebug(game: Game): void {
   const p = game.progress;
   const done = () => {
     p.commit();
-    game.engine.dress(outfit(p.data));
+    game.dress();
     if (game.phase === "home") game.home();
   };
   const pick = (name: string) =>
@@ -85,6 +86,9 @@ export function mountDebug(game: Game): void {
       const n = Number(pick("rank"));
       p.data.rankSeen = Math.max(1, n);
       p.change((s) => ((s.xp = RANKS[n].xp), true));
+    },
+    park: () => {
+      p.data.park = pick("park") as StadiumId;
     },
     allskills: () => {
       p.data.skills = SKILLS.map((s) => s.id);
