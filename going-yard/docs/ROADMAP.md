@@ -3,13 +3,13 @@
 The working record of the expansion: what exists, what is next, why the numbers are what they are,
 and what has and has not been tested. Update it in the same commit as the work.
 
-| Phase            | Contents                                                                   | State     |
-| ---------------- | -------------------------------------------------------------------------- | --------- |
-| 1. Refinement    | Audit, economy, sets, performance, responsiveness, builds, quality of life | Done      |
-| 2. Replayability | Daily, Derby, Target, Trick Shot, Survival, Sandbox, world events, ghosts  | Done      |
-| 3. Career        | XP, ranks, rewards, four skill trees, stadiums, lifetime statistics        | Done      |
-| 4. Endgame       | Hall of Fame rewards, exclusive places, evolution, Infinite Yard           | Done      |
-| 5. Polish        | Visual and audio pass, accessibility, optimization, regression, deployment | Pending   |
+| Phase            | Contents                                                                   | State   |
+| ---------------- | -------------------------------------------------------------------------- | ------- |
+| 1. Refinement    | Audit, economy, sets, performance, responsiveness, builds, quality of life | Done    |
+| 2. Replayability | Daily, Derby, Target, Trick Shot, Survival, Sandbox, world events, ghosts  | Done    |
+| 3. Career        | XP, ranks, rewards, four skill trees, stadiums, lifetime statistics        | Done    |
+| 4. Endgame       | Hall of Fame rewards, exclusive places, evolution, Infinite Yard           | Done    |
+| 5. Polish        | Visual and audio pass, accessibility, optimization, regression, deployment | Pending |
 
 ## Audit
 
