@@ -98,6 +98,8 @@ export interface WornGear {
   uniques: Set<UniqueId>;
   sets: { set: SetDef; count: number }[];
   charges: number;
+  /** Added to what coins and jackpots pay: 1 doubles them. */
+  pickups: number;
   gravity: number;
   farGravity: number;
 }
@@ -113,6 +115,7 @@ export function wornGear(equipped: Record<Slot, string>, items: readonly GearIte
     uniques: new Set(),
     sets: [],
     charges: 0,
+    pickups: 0,
     gravity: 0,
     farGravity: 0,
   };
@@ -141,6 +144,7 @@ export function wornGear(equipped: Record<Slot, string>, items: readonly GearIte
       if (count >= b.need) {
         if (b.mods) add(w.pack, b.mods);
         w.charges += b.charges ?? 0;
+        w.pickups += b.pickups ?? 0;
         w.gravity += b.gravity ?? 0;
         w.farGravity += b.farGravity ?? 0;
       }

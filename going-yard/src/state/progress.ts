@@ -2,14 +2,14 @@ import { ABILITIES, ABILITY, type AbilityId } from "../config/abilities";
 import { type AchievementDef, ACHIEVEMENTS } from "../config/achievements";
 import { BIOMES } from "../config/biomes";
 import { ITEM, ITEMS, STARTERS, type ItemDef } from "../config/equipment";
-import { PRESTIGE } from "../config/balance";
+import { hallBar } from "../config/balance";
 import { UPGRADE, UPGRADES, type UpgradeId } from "../config/upgrades";
 import { biomeIndexAt, mphAt, xAtFeet } from "../sim/distance";
-import { type Payout, bulkCost, itemPrice, payout, ringsFor } from "../sim/economy";
+import { type Payout, bulkCost, itemPrice, payout, ringsFor, upgradeCost } from "../sim/economy";
 import type { Flight } from "../sim/flight";
 import type { Pitch } from "../sim/hitting";
 import { type PlayerStats, computeStats } from "../sim/stats";
-import type { TierId } from "../config/packs";
+import { PACKS, type TierId } from "../config/packs";
 import * as loot from "./loot";
 import { type SaveData, type SaveManager, newSave } from "./save";
 
@@ -96,6 +96,21 @@ export class Progress {
     this.data.upgrades[id] += q.levels;
     this.commit();
     return true;
+  }
+  /** Buys the cheapest level again and again until the coins run out. */
+  spendAll(): number {
+    let n = 0;
+    for (;;) {
+      const next = UPGRADES.filter((u) => this.data.upgrades[u.id] < u.max)
+        .map((u) => ({ u, cost: upgradeCost(u, this.data.upgrades[u.id]) }))
+        .sort((a, b) => a.cost - b.cost)[0];
+      if (!next || next.cost > this.data.coins) break;
+      this.data.coins -= next.cost;
+      this.data.upgrades[next.u.id]++;
+      n++;
+    }
+    if (n) this.commit();
+    return n;
   }
   get affordableUpgrades(): number {
     return UPGRADES.filter((u) => this.quote(u.id, 1).affordable).length;
@@ -213,8 +228,12 @@ export class Progress {
   }
 
   // Hall of Fame
+  /** Feet this career needs before it can be retired. */
+  get hallBar(): number {
+    return hallBar(this.data.inductions);
+  }
   get canInduct(): boolean {
-    return this.data.bestFt >= PRESTIGE.unlockFt;
+    return this.data.hallReady || this.data.bestFt >= this.hallBar;
   }
   get pendingRings(): number {
     return ringsFor(this.data.bestFt);
@@ -243,6 +262,8 @@ export class Progress {
       tutorial: old.tutorial,
       worldSeed: old.worldSeed + 1,
       loot: old.loot,
+      builds: old.builds,
+      tips: old.tips,
       savedAt: 0,
     };
     for (const slot of Object.keys(old.equipped) as (keyof SaveData["equipped"])[])
@@ -255,6 +276,37 @@ export class Progress {
     this.commit();
     return true;
   }
+}
+
+export interface Upcoming {
+  icon: string;
+  kind: string;
+  name: string;
+  ft: number;
+}
+/** The next unlock of every kind, nearest first. All of them count the longest hit ever. */
+export function upcoming(s: SaveData): Upcoming[] {
+  const at = s.allTimeFt;
+  const place = BIOMES.find((b) => b.ft > at);
+  const power = ABILITIES.find((a) => a.unlockFt > at);
+  const pack = PACKS.find((p) => p.unlockFt > at);
+  const item = ITEMS.filter((i) => !i.rings && i.unlockFt > at && Number.isFinite(i.unlockFt)).sort(
+    (a, b) => a.unlockFt - b.unlockFt,
+  )[0];
+  const list: Upcoming[] = [];
+  if (place) list.push({ icon: "up", kind: "New place", name: place.name, ft: place.ft });
+  if (power) list.push({ icon: power.id, kind: "New power", name: power.name, ft: power.unlockFt });
+  if (pack) list.push({ icon: "pack", kind: "New pack", name: pack.name, ft: pack.unlockFt });
+  if (item) list.push({ icon: "gear", kind: "Shop gear", name: item.name, ft: item.unlockFt });
+  const bar = hallBar(s.inductions);
+  if (s.bestFt < bar && !s.hallReady)
+    list.push({
+      icon: "hall",
+      kind: "Hall of Fame",
+      name: `Induction ${s.inductions + 1}`,
+      ft: bar,
+    });
+  return list.sort((a, b) => a.ft - b.ft);
 }
 
 export interface Milestone {

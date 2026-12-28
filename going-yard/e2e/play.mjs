@@ -1,6 +1,6 @@
 /**
  * Plays the production build in a real browser, by touch, like a person would.
- * Usage: npm run build && npm run test:e2e [-- play|packs|offline|sizes]
+ * Usage: npm run build && npm run test:e2e [-- play|packs|builds|offline|sizes]
  * Needs Playwright available globally or in the project.
  */
 import { spawn } from "node:child_process";
@@ -145,7 +145,69 @@ async function packs() {
   check(true, "a card can be equipped");
   await tap("[data-a=sheet-close]");
   await tap("[data-a=view][data-v=book]");
-  check((await page.locator(".pocket:not(.unseen)").count()) > 0, "the binder shows found cards");
+  // Which page they are on is luck, so look through all seven.
+  let found = 0;
+  for (let i = 0; i < 7; i++) {
+    await tap(`[data-a=page][data-v="${i}"]`);
+    found += await page.locator(".pocket:not(.unseen)").count();
+  }
+  const seen = Object.keys(JSON.parse(await saved()).seen).length;
+  check(found === seen && seen > 0, `the binder shows the ${seen} cards found`);
+  check(errors.length === 0, `no errors ${errors.join()}`);
+  await ctx.close();
+}
+
+async function builds() {
+  const { ctx, page, errors } = await open(393, 760);
+  const tap = (sel) => page.locator(sel).first().dispatchEvent("click");
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("going-yard/save")));
+  // An older save, from before builds: it must open with everything still there.
+  // Written from a page without the game on it, so the game cannot save over it on the way out.
+  await page.goto(url + "manifest.webmanifest");
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "going-yard/save",
+      JSON.stringify({
+        version: 1,
+        coins: 9000,
+        bestFt: 6000,
+        allTimeFt: 6000,
+        upgrades: { strength: 12, batSpeed: 9, bounce: 6 },
+        owned: ["bat-alu", "bat-ti", "ball-aero"],
+      }),
+    ),
+  );
+  await page.goto(url);
+  await page.waitForSelector(".play");
+  await tap("[data-a=open][data-v=upgrades]");
+  check(
+    (await page.textContent(".up:first-child .up-text")).includes("Lv 12"),
+    "a version 1 save opens with its upgrades",
+  );
+  await tap("[data-a=spend]");
+  check((await saved()).upgrades.strength >= 12, "coins can be spread over the upgrades");
+  check((await saved()).version === 3, "and is stored in the new format");
+  await tap("[data-a=close]");
+  await tap("[data-a=open][data-v=gear]");
+  await tap("[data-a=view][data-v=builds]");
+  check((await page.locator(".build").count()) === 5, "five builds are listed");
+  await tap("[data-a=build][data-v=distance]");
+  await tap("[data-a=build-find][data-v=distance]");
+  await page.waitForSelector("[data-job]");
+  await page.waitForSelector("[data-a=build-take]", { timeout: 60_000 });
+  check((await page.locator(".build-body .diff li").count()) > 2, "the best build shows its stats");
+  await page.screenshot({ path: "shots/builds.png" });
+  await tap("[data-a=build-take]");
+  await page.waitForSelector(".build.on");
+  const s = await saved();
+  check(s.builds[0].gear.bat === s.equipped.bat, "it is saved and worn");
+  await tap("[data-a=build-name]");
+  await page.fill("[name=build-name]", "Moon shot");
+  await page.locator("[name=build-name]").blur();
+  await page.waitForFunction(() =>
+    document.querySelector(".build-open b").textContent.includes("Moon shot"),
+  );
+  check(true, "a build can be renamed");
   check(errors.length === 0, `no errors ${errors.join()}`);
   await ctx.close();
 }
@@ -193,7 +255,7 @@ async function sizes() {
 let code = 0;
 try {
   for (let i = 0; i < 40 && !(await fetch(url).catch(() => null)); i++) await sleep(250);
-  for (const [name, run] of Object.entries({ play, packs, offline, sizes })) {
+  for (const [name, run] of Object.entries({ play, packs, builds, offline, sizes })) {
     if (only && only !== name) continue;
     console.log(name);
     await run();

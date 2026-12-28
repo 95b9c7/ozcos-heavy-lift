@@ -213,6 +213,7 @@ describe("opening packs", () => {
   });
   it("thousands of openings leave a sound inventory", () => {
     const s = rich();
+    s.loot.guard = null;
     for (let i = 0; i < 1500; i++) {
       const t = PACKS[i % PACKS.length].id;
       expect(loot.buyPack(s, t)).toBe(true);

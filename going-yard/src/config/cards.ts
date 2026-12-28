@@ -44,12 +44,12 @@ export const UNIQUES: Record<UniqueId, { name: string; text: string; color: numb
   },
   moonwalk: {
     name: "Moonwalk",
-    text: "Gravity drops by a fifth for a second after each bounce.",
+    text: "Gravity drops for a second after each bounce, most of all beyond the clouds.",
     color: 0xc9d6ff,
   },
   gravityBreaker: {
     name: "Break Gravity",
-    text: "After the second bounce, gravity drops by two thirds for 4 seconds.",
+    text: "After the second bounce, gravity drops by two thirds for 1.5 seconds, or 3.5 beyond the clouds.",
     color: 0xa27dff,
   },
   phoenix: {
@@ -80,6 +80,8 @@ export interface SetBonus {
   mods?: Partial<Record<StatKey, number>>;
   /** Extra Power Bounces per hit. */
   charges?: number;
+  /** Added to what coins and jackpots pay: 1 doubles them. */
+  pickups?: number;
   /** Fraction of gravity removed everywhere, and beyond the clouds. */
   gravity?: number;
   farGravity?: number;
@@ -140,7 +142,7 @@ export const SETS: SetDef[] = [
     leans: ["aero", "momentum", "tough"],
     bonuses: [
       { need: 2, text: "+6% aerodynamics", mods: { aero: 0.06 } },
-      { need: 4, text: "+7% aerodynamics, +25% roll", mods: { aero: 0.07, momentum: 0.25 } },
+      { need: 4, text: "+3% aerodynamics, +20% roll", mods: { aero: 0.03, momentum: 0.2 } },
     ],
   },
   {
@@ -151,7 +153,12 @@ export const SETS: SetDef[] = [
     leans: ["earn", "boost", "crit"],
     bonuses: [
       { need: 2, text: "+30% earnings", mods: { earn: 0.3 } },
-      { need: 4, text: "+150% earnings", mods: { earn: 1.5 } },
+      {
+        need: 4,
+        text: "+175% earnings, coins and jackpots pay triple",
+        mods: { earn: 1.75 },
+        pickups: 2,
+      },
     ],
   },
   {
@@ -161,8 +168,8 @@ export const SETS: SetDef[] = [
     blurb: "Bend gravity. Best beyond the clouds.",
     leans: ["boost", "aero", "env"],
     bonuses: [
-      { need: 2, text: "2% less gravity", gravity: 0.02 },
-      { need: 4, text: "3% less gravity beyond the clouds", farGravity: 0.03 },
+      { need: 2, text: "3% less gravity beyond the clouds", farGravity: 0.03 },
+      { need: 4, text: "Another 2% less gravity beyond the clouds", farGravity: 0.02 },
     ],
   },
 ];

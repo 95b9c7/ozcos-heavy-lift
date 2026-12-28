@@ -1,4 +1,4 @@
-import { PRESTIGE } from "../config/balance";
+import { PRESTIGE, SOFT, ringWeight, soften } from "../config/balance";
 import type { UniqueId } from "../config/cards";
 import type { StatKey } from "../config/equipment";
 import { PAGE_EARN, pagesDone } from "../config/packs";
@@ -29,6 +29,8 @@ export interface PlayerStats {
   tough: number;
   /** Strengthens launchers and wind out in the world. */
   env: number;
+  /** Multiplies what coins and jackpots pay. */
+  pickups: number;
   /** Extra Power Bounces per hit. */
   charges: number;
   /** Gravity multipliers everywhere, and beyond the clouds. */
@@ -45,28 +47,34 @@ export function computeStats(save: Loadout): PlayerStats {
   const worn = wornGear(save.equipped, save.loot.items);
   const gear = (k: StatKey) => (worn.shop[k] ?? 0) + (worn.pack[k] ?? 0);
   return {
-    power:
+    power: soften(
       (1 + up("strength")) *
-      (1 + up("batSpeed")) *
-      (1 + gear("power")) *
-      (1 + gear("batSpeed")) *
-      (1 + save.rings * PRESTIGE.powerPerRing),
+        (1 + up("batSpeed")) *
+        (1 + gear("power")) *
+        (1 + gear("batSpeed")) *
+        (1 + ringWeight(save.rings) * PRESTIGE.powerPerRing),
+      SOFT.power,
+    ),
     precision: (1 + up("precision")) * (1 + gear("precision")),
     control: Math.max(0, Math.min(0.97, up("control") + gear("control"))),
     bounce: Math.max(0, Math.min(1.25, up("bounce") + gear("bounce"))),
-    aero: (1 + up("aero")) * (1 + gear("aero")),
+    aero: soften((1 + up("aero")) * (1 + gear("aero")), SOFT.aero),
     roll: (1 + up("momentum")) * (1 + gear("momentum")),
     crit: Math.min(0.9, 0.03 + up("crit") + gear("crit")),
     critPower: 0.22 + gear("critPower") * 0.3,
     luck: Math.min(0.75, up("luck") + gear("luck")),
     earn:
-      (1 + up("earnings")) *
-      (1 + gear("earn")) *
-      (1 + save.rings * PRESTIGE.earningsPerRing) *
-      (1 + pagesDone(save.loot.seen) * PAGE_EARN),
+      // Lasting bonuses add to the upgrade instead of multiplying it. Multiplied together they made
+      // careers after the tenth induction last three swings.
+      (1 +
+        up("earnings") +
+        ringWeight(save.rings) * PRESTIGE.earningsPerRing +
+        pagesDone(save.loot.seen) * PAGE_EARN) *
+      (1 + gear("earn")),
     boost: gear("boost"),
     tough: Math.min(0.9, gear("tough")),
     env: gear("env"),
+    pickups: 1 + worn.pickups,
     charges: worn.charges,
     gravity: 1 - worn.gravity,
     farGravity: 1 - worn.farGravity,

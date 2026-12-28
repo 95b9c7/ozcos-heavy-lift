@@ -21,6 +21,10 @@ import { Rng } from "../core/rng";
 import { itemMods, modValue, outfit, rollPack } from "../sim/gear";
 import { computeStats } from "../sim/stats";
 import * as loot from "../state/loot";
+import { exportSave, validate } from "../state/save";
+import { advise } from "../sim/advisor";
+import { type GoalId, GOALS } from "../config/builds";
+import type { Style } from "../sim/career";
 
 /** Development only. main.ts imports this behind import.meta.env.DEV, so production never contains it. */
 export function mountDebug(game: Game): void {
@@ -40,7 +44,10 @@ export function mountDebug(game: Game): void {
     <p><button data-l="rates">Rates, 20K packs</button><button data-l="check">Check save</button><button data-l="save">Loot save</button><button data-l="tokens">+1K tokens</button></p>
     <p><select data-s="card">${CARDS.map((c) => `<option value="${c.id}">${c.name} (${c.rarity})</option>`).join("")}</select><button data-l="make">Make</button><button data-l="stats">Stats</button></p>
     <p><select data-s="mod">${MOD_KEYS.map((k) => `<option value="${k}">${STAT_NAMES[k]}</option>`).join("")}</select><button data-l="mod">Best roll on worn bat</button></p>
-    <p><select data-s="set">${SETS.map((s) => `<option value="${s.id}">${s.name}</option>`).join("")}</select><button data-l="set">Wear 4+ of set</button></p><pre data-o></pre></div>`;
+    <p><select data-s="set">${SETS.map((s) => `<option value="${s.id}">${s.name}</option>`).join("")}</select><button data-l="set">Wear 4+ of set</button></p>
+    <p><b>Career</b> <input data-s="rings" type="number" min="0" value="10"><button data-l="rings">Set rings</button><button data-l="inducted">Set inductions</button><button data-l="ready">Reach the Hall bar</button></p>
+    <p><select data-s="goal">${GOALS.map((g) => `<option value="${g.id}">${g.name}</option>`).join("")}</select><button data-l="advise">Best build</button><button data-l="styles">Compare strategies</button></p>
+    <p><button data-l="migrate">Test migrations</button><button data-l="perf">Performance</button><button data-l="tips">Reset tips</button></p><pre data-o></pre></div>`;
   document.body.append(el);
   const css = document.createElement("style");
   css.textContent = `.debug{position:fixed;left:4px;top:40%;z-index:99;font:11px/1.35 monospace;color:#fff}.debug>div{background:#000c;padding:6px;width:290px;max-height:56vh;overflow:auto}.debug button,.debug select,.debug input{font:inherit;margin:1px;color:#000;background:#fff;border:0;padding:3px 5px}.debug input{width:46px}.debug p{margin:3px 0}.debug pre{margin:0;white-space:pre-wrap}`;
@@ -53,7 +60,8 @@ export function mountDebug(game: Game): void {
     game.engine.dress(outfit(p.data));
     if (game.phase === "home") game.home();
   };
-  const pick = (name: string) => el.querySelector<HTMLSelectElement>(`[data-s=${name}]`)!.value;
+  const pick = (name: string) =>
+    el.querySelector<HTMLSelectElement | HTMLInputElement>(`[data-s=${name}]`)!.value;
   const give = (id: string): string => {
     p.data.loot.tokens += loot.craftCost(CARD[id]);
     p.data.allTimeFt = Math.max(p.data.allTimeFt, PACK[CARD[id].from].unlockFt);
@@ -127,6 +135,56 @@ export function mountDebug(game: Game): void {
     set: () => {
       for (const c of CARDS.filter((x) => x.set === pick("set"))) loot.wear(p.data, give(c.id));
       return tools.stats() as string;
+    },
+    rings: () => void (p.data.rings = Math.max(0, Number(pick("rings")) || 0)),
+    inducted: () => void (p.data.inductions = Math.max(0, Number(pick("rings")) || 0)),
+    ready: () => {
+      p.data.bestFt = Math.max(p.data.bestFt, p.hallBar);
+      p.data.allTimeFt = Math.max(p.data.allTimeFt, p.data.bestFt);
+    },
+    tips: () => void (p.data.tips = []),
+    advise: () => {
+      const job = advise(p.data, pick("goal") as GoalId);
+      let r = job.next();
+      while (!r.done) r = job.next();
+      const { before, after, gear, powers } = r.value;
+      return `${feet(before.feet)} -> ${feet(after.feet)} ft\n${abbreviate(before.coins)} -> ${abbreviate(after.coins)} coins\n${JSON.stringify(gear)}\n${powers.join(", ")}`;
+    },
+    styles: () =>
+      (["upgrades", "shop", "free", "packs"] as Style[])
+        .map((style) => {
+          const { log } = simulateCareer({
+            attempts: 40,
+            skill: 0.05,
+            bounceSkill: 0.5,
+            seed: 9,
+            style,
+          });
+          return `${style}: #10 ${feet(log[9].best)}, #20 ${feet(log[19].best)}, #40 ${feet(log[39].best)}`;
+        })
+        .join("\n"),
+    /** Runs a copy of this save through every older format. The real save is never touched. */
+    migrate: () =>
+      [1, 2, 3]
+        .map((version) => {
+          const old = JSON.parse(JSON.stringify(p.data)) as Record<string, unknown>;
+          old.version = version;
+          if (version < 3) for (const k of ["builds", "tips", "hallReady"]) delete old[k];
+          if (version < 2) delete old.loot;
+          const v = validate(old);
+          const same =
+            !!v &&
+            v.coins === p.data.coins &&
+            v.rings === p.data.rings &&
+            JSON.stringify(v.upgrades) === JSON.stringify(p.data.upgrades) &&
+            (version < 2 || v.loot.items.length === p.data.loot.items.length);
+          return `v${version}: ${same ? "ok" : "LOST DATA"}`;
+        })
+        .join("\n") + `\ncode length ${exportSave(p.data).length}`,
+    perf: () => {
+      const { render, memory, programs } = game.engine.renderer.info;
+      const heap = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
+      return `${game.engine.fps.toFixed(0)} fps, tier ${game.engine.tier}\n${render.calls} calls, ${render.triangles} triangles\n${memory.geometries} geometries, ${memory.textures} textures, ${programs?.length} programs${heap ? `\n${(heap.usedJSHeapSize / 1e6).toFixed(0)} MB heap` : ""}`;
     },
     stats: () =>
       Object.entries(computeStats(p.data))

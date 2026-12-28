@@ -1,7 +1,8 @@
 import { ABILITIES, ABILITY, type AbilityId } from "../config/abilities";
 import { ACHIEVEMENTS } from "../config/achievements";
-import { POWER_BOUNCE, PRESTIGE } from "../config/balance";
+import { POWER_BOUNCE, PRESTIGE, ringWeight } from "../config/balance";
 import { BIOMES } from "../config/biomes";
+import { TIPS } from "../config/tips";
 import {
   ITEM,
   ITEMS,
@@ -14,16 +15,24 @@ import {
 import { UPGRADES, type UpgradeId } from "../config/upgrades";
 import { abbreviate as num, feet } from "../core/format";
 import type { Game } from "../game";
+import { feetAt } from "../sim/distance";
 import { itemPrice, ringsFor } from "../sim/economy";
-import type { Flight } from "../sim/flight";
+import type { Carry, Flight } from "../sim/flight";
 import { type Pitch, QUALITY, type Quality } from "../sim/hitting";
-import { type AttemptResult, type BuyAmount, MAX_LOADOUT, nextMilestone } from "../state/progress";
+import {
+  type AttemptResult,
+  type BuyAmount,
+  MAX_LOADOUT,
+  nextMilestone,
+  upcoming,
+} from "../state/progress";
 import { type Settings, exportSave, importSave } from "../state/save";
 import { PACK_COLORS, PACK, type TierId } from "../config/packs";
 import { outfit } from "../sim/gear";
 import { packArt } from "./art";
 import { coins, statText, tokens, wornMods } from "./cards";
 import { icon } from "./icons";
+import { BuildsUI } from "./builds";
 import { LootUI } from "./loot";
 
 type Panel = "upgrades" | "packs" | "gear" | "powers" | "awards" | "hall" | "settings";
@@ -38,11 +47,22 @@ const TITLES: Record<Panel, string> = {
 };
 const pct = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v * 100)}%`;
 
+/** How the ball was being carried, in the order it usually happens. */
+const CARRIES: Record<Carry, { name: string; color: string }> = {
+  bat: { name: "Off the bat", color: "#e8452c" },
+  bounce: { name: "Bounces", color: "#8b95a5" },
+  power: { name: "Power Bounces", color: "#f7c331" },
+  stunt: { name: "Stunts", color: "#2f9a4d" },
+  ability: { name: "Powers and gear", color: "#8f42d0" },
+  roll: { name: "Rolling", color: "#b08a5a" },
+};
+
 /** All DOM. Reads progress and forwards intent to the game. Never touches the simulation. */
 export class UI {
   panelOpen: Panel | null = null;
   private readonly el: Record<string, HTMLElement> = {};
   readonly loot: LootUI;
+  private readonly builds: BuildsUI;
   private amount: BuyAmount = 1;
   private slot: Slot = "bat";
   private picked = "";
@@ -58,6 +78,7 @@ export class UI {
     tick: number;
   }[] = [];
   private hudAbilities = "";
+  private lastError = "";
   private place_: ReturnType<typeof setTimeout> | undefined;
   private paused = false;
   private lastFocus: HTMLElement | null = null;
@@ -103,7 +124,14 @@ export class UI {
         if (this.game.phase === "home" && !this.panelOpen) this.home();
       },
     });
-    root.addEventListener("change", (e) => this.loot.input(e.target as HTMLSelectElement));
+    this.builds = new BuildsUI(game, {
+      draw: () => this.draw(),
+      toast: (t, kind) => this.toast(t, kind),
+    });
+    root.addEventListener("change", (e) => {
+      const t = e.target as HTMLInputElement;
+      if (!this.builds.input(t)) this.loot.input(t);
+    });
     root.addEventListener("click", (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>("[data-a]");
       if (b && !(b as HTMLButtonElement).disabled) this.act(b.dataset.a!, b.dataset.v ?? "");
@@ -169,7 +197,8 @@ export class UI {
     const p = game.progress;
     const audio = game.audio;
     audio.unlock();
-    if (this.loot.act(a, v)) return;
+    if (a === "view" || a === "open" || a === "close" || a === "play") this.builds.stop();
+    if (this.builds.act(a, v) || this.loot.act(a, v)) return;
     switch (a) {
       case "play":
         audio.tap();
@@ -207,6 +236,16 @@ export class UI {
           this.draw(v);
         } else audio.deny();
         break;
+      case "spend": {
+        const n = p.spendAll();
+        if (n) {
+          audio.buy();
+          game.engine.batter.cheer = 0.5;
+          this.toast(`${n} ${n === 1 ? "level" : "levels"} bought`);
+        } else audio.deny();
+        this.draw();
+        break;
+      }
       case "slot":
         this.slot = v as Slot;
         this.picked = "";
@@ -254,7 +293,7 @@ export class UI {
           game.home();
           this.flash("#f7c331");
           this.toast(
-            `Welcome to the Hall. ${p.data.rings} rings, +${Math.round(p.data.rings * PRESTIGE.earningsPerRing * 100)}% earnings`,
+            `Welcome to the Hall. ${p.data.rings} rings, +${Math.round(ringWeight(p.data.rings) * PRESTIGE.earningsPerRing * 100)}% earnings`,
           );
         }
         break;
@@ -310,7 +349,12 @@ export class UI {
     if (t.name === "find") return void this.loot.input(t);
     const s = this.game.progress.data.settings;
     if (t.name === "music" || t.name === "sfx") s[t.name] = Number(t.value) / 100;
-    else if (t.name === "haptics" || t.name === "reducedMotion" || t.name === "impactFrames")
+    else if (
+      t.name === "haptics" ||
+      t.name === "reducedMotion" ||
+      t.name === "impactFrames" ||
+      t.name === "details"
+    )
       s[t.name] = t.checked;
     else return;
     this.game.applySettings();
@@ -401,6 +445,8 @@ export class UI {
   }
 
   timing(error: number, q: Quality): void {
+    const ms = Math.round(Math.abs(error) * 1000);
+    this.lastError = ms < 1 ? "Dead on" : `${ms} ms ${error < 0 ? "early" : "late"}`;
     this.el.ring.hidden = true;
     if (q !== "miss" && Math.abs(error) > 0.02 && !["perfect", "legendary"].includes(q))
       this.el.call.dataset.ms = `${Math.round(Math.abs(error) * 1000)} ms ${error < 0 ? "early" : "late"}`;
@@ -523,6 +569,7 @@ export class UI {
     const q = QUALITY[f.launch.quality];
     const m = nextMilestone(p.data.bestFt, 0);
     const n = p.affordableUpgrades + p.affordableItems;
+    const soon = upcoming(p.data).find((u) => u.kind !== "New place");
     const waiting = this.loot.waiting;
     const extra = [
       ...r.found.map(
@@ -549,13 +596,13 @@ export class UI {
         <h2><b data-c="ft">0</b> ft</h2>
         <p>${r.record ? (r.previousBest ? `New record! Old best ${feet(r.previousBest)} ft` : "Your first record") : `Record ${feet(r.previousBest)} ft`}</p></div>
       <div class="scroll">
-        ${extra ? `<ul class="news">${extra}</ul>` : ""}
+        ${this.tip()}${extra ? `<ul class="news">${extra}</ul>` : ""}
         <table class="pay"><tbody>${r.pay.lines.map((l) => `<tr><td>${l.label}</td><td>${num(l.amount)}</td></tr>`).join("")}
           <tr class="mult"><td>Combo × earnings${r.pay.doubled ? " × double" : ""}</td><td>×${(r.pay.comboMultiplier * r.pay.earnMultiplier * (r.pay.doubled ? 2 : 1)).toFixed(2)}</td></tr></tbody></table>
-        <dl class="facts"><div><dt>Top speed</dt><dd>${num(r.topMph)} mph</dd></div><div><dt>Peak height</dt><dd>${num(r.topAltitude * 3.28)} ft</dd></div><div><dt>Stunts</dt><dd>${f.interactions}</dd></div><div><dt>Best combo</dt><dd>${f.maxCombo}</dd></div></dl>
+        ${this.travel(f)}<dl class="facts"><div><dt>Top speed</dt><dd>${num(r.topMph)} mph</dd></div><div><dt>Peak height</dt><dd>${num(r.topAltitude * 3.28)} ft</dd></div><div><dt>Stunts</dt><dd>${f.interactions}</dd></div><div><dt>Best combo</dt><dd>${f.maxCombo}</dd></div>${p.data.settings.details ? this.details(f) : ""}</dl>
       </div>
       <div class="earned">${icon("coin")}<b data-c="coins">0</b><span>earned</span></div>
-      <div class="next"><div class="goal"><i style="transform:scaleX(${m.progress})"></i></div><div class="goal-text"><span>Next: ${m.label}</span><span>${feet(m.ft)} ft</span></div></div>
+      <div class="next"><div class="goal"><i style="transform:scaleX(${m.progress})"></i></div><div class="goal-text"><span>Next: ${m.label}</span><span>${feet(m.ft)} ft</span></div>${soon ? `<div class="goal-text soft"><span>${soon.kind}: ${soon.name}</span><span>${feet(soon.ft)} ft</span></div>` : ""}</div>
       <div class="two"><button class="big alt" data-a="open" data-v="upgrades">Upgrade${n ? `<em>${n}</em>` : ""}</button><button class="big" data-a="play">Again</button></div>
       <div class="links"><button class="link" data-a="home">Clubhouse</button>${waiting ? `<button class="link" data-a="open" data-v="packs">Open ${waiting === 1 ? "your pack" : `${num(waiting)} packs`}</button>` : ""}</div>`;
     const c = (k: string) => this.el.results.querySelector<HTMLElement>(`[data-c=${k}]`)!;
@@ -564,6 +611,38 @@ export class UI {
       { el: c("coins"), from: 0, to: r.pay.total, t: -0.25, d: 0.8, f: num, tick: 0 },
     ];
     if (r.achievements.length) setTimeout(() => this.game.audio.achievement(), 500);
+  }
+
+  /** At most one new tip per hit, and each only ever once. */
+  private tip(): string {
+    const p = this.game.progress;
+    const t = TIPS.find((x) => !p.data.tips.includes(x.id) && x.when(p.data));
+    if (!t) return "";
+    p.data.tips.push(t.id);
+    p.commit();
+    return `<p class="coach">${icon(t.icon)}<span>${t.text}</span></p>`;
+  }
+  /** Where the distance came from, as shares of the ground covered. */
+  private travel(f: Flight): string {
+    const all = Object.values(f.reach).reduce((a, b) => a + b, 0) || 1;
+    const parts = (Object.keys(CARRIES) as Carry[])
+      .map((k) => ({ ...CARRIES[k], share: f.reach[k] / all }))
+      .filter((x) => x.share >= 0.01);
+    return `<h3 class="sub">What carried it</h3><div class="travel" aria-hidden="true">${parts.map((x) => `<i style="flex:${x.share.toFixed(3)};background:${x.color}"></i>`).join("")}</div><ul class="travel-key">${parts.map((x) => `<li><i style="background:${x.color}"></i>${x.name} <b>${Math.round(x.share * 100)}%</b></li>`).join("")}</ul>`;
+  }
+  private details(f: Flight): string {
+    const l = f.launch;
+    const facts: [string, string][] = [
+      ["Launch", `${num(l.speed * 2.24)} mph`],
+      ["Angle", `${Math.round((l.angle * 180) / Math.PI)}°`],
+      ["Timing", this.lastError],
+      ["In play", `${f.time.toFixed(1)} s`],
+      ["Bounces", String(f.bounces)],
+      ["Power Bounces", `${f.powerBounces}${f.sweetBounces ? `, ${f.sweetBounces} sweet` : ""}`],
+      ["Off the bat", `${feet(feetAt(f.carryX))} ft`],
+      ["Smashed", String(f.smashes)],
+    ];
+    return facts.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join("");
   }
 
   frame(dt: number): void {
@@ -647,9 +726,12 @@ export class UI {
       packs: () => this.loot.packs(),
       gear: () =>
         this.loot.tabs() +
-        { locker: () => this.loot.locker(), shop: () => this.gear(), book: () => this.loot.book() }[
-          this.loot.view
-        ](),
+        {
+          locker: () => this.loot.locker(),
+          shop: () => this.gear(),
+          builds: () => this.builds.render(),
+          book: () => this.loot.book(),
+        }[this.loot.view](),
       powers: () => this.powers(),
       awards: () => this.awards(),
       hall: () => this.hall(),
@@ -681,7 +763,7 @@ export class UI {
           `<button data-a="amount" data-v="${a}" aria-pressed="${this.amount === a}">${a === "max" ? "Max" : "×" + a}</button>`,
       )
       .join("");
-    return `<div class="seg" role="group" aria-label="How many levels to buy">${opts}</div><div class="scroll"><ul class="ups">${rows}</ul></div>`;
+    return `<div class="seg" role="group" aria-label="How many levels to buy">${opts}</div><div class="scroll"><button class="big alt small spend-all" data-a="spend" data-v="" ${p.affordableUpgrades ? "" : "disabled"}>Spread my coins</button><ul class="ups">${rows}</ul></div>`;
   }
 
   private gear(): string {
@@ -763,7 +845,13 @@ export class UI {
       ["Best combo", num(s.bestCombo)],
       ["Things smashed", num(s.smashes)],
     ];
-    return `<div class="scroll"><h3 class="sub">Places seen</h3><ul class="stamps">${stamps}</ul><h3 class="sub">${got} of ${ACHIEVEMENTS.length} awards</h3><ul class="ups">${list}</ul><h3 class="sub">Career</h3><dl class="facts">${facts.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join("")}</dl></div>`;
+    const soon = upcoming(d)
+      .map(
+        (u) =>
+          `<li>${icon(u.icon)}<span>${u.kind}<br><b>${u.name}</b></span><strong>${feet(u.ft)} ft</strong></li>`,
+      )
+      .join("");
+    return `<div class="scroll">${soon ? `<h3 class="sub">Coming up</h3><ul class="ways">${soon}</ul>` : ""}<h3 class="sub">Places seen</h3><ul class="stamps">${stamps}</ul><h3 class="sub">${got} of ${ACHIEVEMENTS.length} awards</h3><ul class="ups">${list}</ul><h3 class="sub">Career</h3><dl class="facts">${facts.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join("")}</dl></div>`;
   }
 
   private hall(): string {
@@ -771,16 +859,16 @@ export class UI {
     const d = p.data;
     const rings = ringsFor(d.bestFt);
     const prize = ITEMS.find((i) => i.rings === d.inductions + 1);
-    const now = d.rings * PRESTIGE.earningsPerRing;
-    const then = (d.rings + rings) * PRESTIGE.earningsPerRing;
+    const now = ringWeight(d.rings) * PRESTIGE.earningsPerRing;
+    const then = ringWeight(d.rings + rings) * PRESTIGE.earningsPerRing;
     const act = !p.canInduct
-      ? `<p class="need">${icon("lock")} Hit one ${feet(PRESTIGE.unlockFt)} ft this career. Best so far: ${feet(d.bestFt)} ft</p>`
+      ? `<p class="need">${icon("lock")} Hit one ${feet(p.hallBar)} ft this career. Best so far: ${feet(d.bestFt)} ft</p>`
       : this.confirming === "induct"
         ? `<p class="lead"><b>Start a new career now?</b> Coins, upgrades and shop gear go back to zero.</p><div class="two"><button class="big alt" data-a="confirm" data-v="">Not yet</button><button class="big" data-a="induct" data-v="">Induct me</button></div>`
         : `<button class="big" data-a="confirm" data-v="induct">Retire for ${rings} rings</button>`;
     return `<div class="scroll hall"><p class="lead">Retire a great career and start the next one stronger. It's optional, and your rings never go away.</p>
       <div class="plaque">${icon("hall")}<b>${num(d.rings)}</b><span>${d.rings === 1 ? "ring" : "rings"} · ${d.inductions} induction${d.inductions === 1 ? "" : "s"}</span></div>
-      <table class="pay"><tbody><tr><td>Earnings bonus</td><td>${pct(now)}${rings ? ` → <b>${pct(then)}</b>` : ""}</td></tr><tr><td>Power bonus</td><td>${pct(d.rings * PRESTIGE.powerPerRing)}${rings ? ` → <b>${pct((d.rings + rings) * PRESTIGE.powerPerRing)}</b>` : ""}</td></tr>${prize ? `<tr><td>Next induction gift</td><td><b>${prize.name}</b></td></tr>` : ""}</tbody></table>
+      <table class="pay"><tbody><tr><td>Earnings bonus</td><td>${pct(now)}${rings ? ` → <b>${pct(then)}</b>` : ""}</td></tr><tr><td>Power bonus</td><td>${pct(ringWeight(d.rings) * PRESTIGE.powerPerRing)}${rings ? ` → <b>${pct(ringWeight(d.rings + rings) * PRESTIGE.powerPerRing)}</b>` : ""}</td></tr>${prize ? `<tr><td>Next induction gift</td><td><b>${prize.name}</b></td></tr>` : ""}</tbody></table>
       <div class="split"><div><h3>Resets</h3><ul><li>Coins</li><li>Upgrade levels</li><li>Shop gear</li><li>Career record and place bonuses</li></ul></div><div><h3>Stays</h3><ul><li>Rings and Hall gear</li><li>Unlocked powers</li><li>Awards and prizes</li><li>Packs, cards and tokens</li><li>All-time best and gear unlocks</li></ul></div></div>${act}</div>`;
   }
 
@@ -788,7 +876,7 @@ export class UI {
     const s = this.game.progress.data.settings;
     const slide = (n: "music" | "sfx", l: string) =>
       `<label class="set"><span>${l}</span><input type="range" name="${n}" min="0" max="100" value="${Math.round(s[n] * 100)}"></label>`;
-    const tick = (n: "haptics" | "reducedMotion" | "impactFrames", l: string) =>
+    const tick = (n: "haptics" | "reducedMotion" | "impactFrames" | "details", l: string) =>
       `<label class="set"><span>${l}</span><input type="checkbox" name="${n}" ${s[n] ? "checked" : ""}></label>`;
     const q = (["auto", "low", "medium", "high"] as const)
       .map(
@@ -796,7 +884,7 @@ export class UI {
           `<button data-a="quality" data-v="${v}" aria-pressed="${s.quality === v}">${v[0].toUpperCase() + v.slice(1)}</button>`,
       )
       .join("");
-    return `<div class="scroll">${this.paused ? `<button class="big" data-a="close" data-v="">Resume</button>` : ""}${slide("music", "Music")}${slide("sfx", "Sound effects")}${tick("haptics", "Vibration")}${tick("impactFrames", "Critical hit flashes")}${tick("reducedMotion", "Less motion, no flashes")}${this.paused || this.game.phase !== "home" ? "" : `<button class="big alt small preview" data-a="critical" data-v="">Preview a critical hit</button>`}
+    return `<div class="scroll">${this.paused ? `<button class="big" data-a="close" data-v="">Resume</button>` : ""}${slide("music", "Music")}${slide("sfx", "Sound effects")}${tick("haptics", "Vibration")}${tick("impactFrames", "Critical hit flashes")}${tick("reducedMotion", "Less motion, no flashes")}${tick("details", "Extra stats on results")}${this.paused || this.game.phase !== "home" ? "" : `<button class="big alt small preview" data-a="critical" data-v="">Preview a critical hit</button>`}
       <h3 class="sub">Graphics</h3><div class="seg" role="group" aria-label="Graphics quality">${q}</div>
       ${
         this.paused

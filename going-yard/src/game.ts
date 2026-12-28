@@ -138,6 +138,7 @@ export class Game {
 
   play(): void {
     const far = this.subject.x > 60;
+    const again = !!this.result;
     this.reset();
     this.engine.dress(outfit(this.progress.data));
     this.engine.world.setSeed(this.progress.data.worldSeed);
@@ -146,6 +147,8 @@ export class Game {
     if (far) this.engine.rig.set("home");
     this.engine.rig.set("pitch");
     this.newPitch();
+    // Back at the plate from the results, there is nothing to walk up to.
+    if (again) this.clock = -0.1;
     this.ui.pitch(this.pitch);
   }
 
@@ -185,7 +188,7 @@ export class Game {
       this.swing(this.clock + late);
     } else if (this.phase === "flight" && this.flight) {
       if (this.flight.tap() === "power") this.buzz(12);
-    } else if (this.phase === "landed" && this.landedFor > 0.35) this.showResults();
+    } else if (this.phase === "landed" && this.landedFor > 0.25) this.showResults();
   }
 
   private swing(at: number): void {
@@ -599,7 +602,7 @@ export class Game {
       if (f.done) this.land();
     } else if (this.phase === "landed") {
       this.landedFor += real;
-      if (this.landedFor > 1.7) this.showResults();
+      if (this.landedFor > (this.result?.record ? 1.7 : 1.3)) this.showResults();
     }
   }
 
@@ -637,8 +640,12 @@ export class Game {
             { n: 26, color: [0xffd24a, 0xffffff], speed: 12, up: 6, size: 0.3 },
             f.vx,
           );
-          this.ui.pop("Power bounce!", "gold");
-          this.buzz(30);
+          this.ui.pop(e.sweet ? "Sweet bounce!" : "Power bounce!", "gold");
+          if (e.sweet) {
+            fx.shockwave(e.x + f.vx * 0.1, e.y - 0.3, e.z, 11, 0xffffff, true, 0.45);
+            this.audio.chime([88, 95], 0.05);
+          }
+          this.buzz(e.sweet ? [20, 20, 45] : 30);
         } else if (e.speed > 20) this.buzz(8);
         break;
       }

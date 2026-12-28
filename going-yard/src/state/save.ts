@@ -18,12 +18,16 @@ import {
   TIERS,
   type TierId,
 } from "../config/packs";
+import { PRESTIGE } from "../config/balance";
+import { BUILD_NAME, GOALS, type GoalId } from "../config/builds";
 import { UPGRADES, type UpgradeId } from "../config/upgrades";
 import type { GearItem } from "../sim/gear";
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 const KEY = "going-yard/save";
 const BACKUP = "going-yard/save.bak";
+/** A save this version cannot read, damaged or from a newer game. Kept as it was, never overwritten by play. */
+const ASIDE = "going-yard/save.unreadable";
 
 export interface Settings {
   music: number;
@@ -33,6 +37,8 @@ export interface Settings {
   /** Full-screen ink panels on critical hits. */
   impactFrames: boolean;
   quality: "auto" | "low" | "medium" | "high";
+  /** Timing, launch and bounce figures on the results screen. */
+  details: boolean;
 }
 export interface LifetimeStats {
   attempts: number;
@@ -75,6 +81,18 @@ export interface LootSave {
   crafted: number;
   scrapped: number;
   tokensEarned: number;
+  /** Cards of this rarity and better can never be dismantled. Null protects nothing extra. */
+  guard: Rarity | null;
+  /** The best rarity that "dismantle spares" may touch. */
+  bulk: Rarity;
+}
+/** A saved outfit: gear and looks for every slot, plus powers. */
+export interface Build {
+  goal: GoalId;
+  name: string;
+  /** References as in `equipped`. Null until something has been saved. */
+  gear: Record<Slot, string> | null;
+  powers: AbilityId[];
 }
 export interface SaveData {
   version: number;
@@ -98,6 +116,11 @@ export interface SaveData {
   settings: Settings;
   tutorial: number;
   loot: LootSave;
+  builds: Build[];
+  /** This career already qualified for the Hall before the bar began to rise with each induction. */
+  hallReady: boolean;
+  /** One-time tips already shown. */
+  tips: string[];
 }
 const zeros = <K extends string>(keys: readonly K[]) =>
   Object.fromEntries(keys.map((k) => [k, 0])) as Record<K, number>;
@@ -117,7 +140,11 @@ export const newLoot = (): LootSave => ({
   crafted: 0,
   scrapped: 0,
   tokensEarned: 0,
+  guard: "mythic",
+  bulk: "epic",
 });
+export const newBuilds = (): Build[] =>
+  GOALS.map((g) => ({ goal: g.id, name: g.name, gear: null, powers: [] }));
 
 export function newSave(): SaveData {
   return {
@@ -157,9 +184,13 @@ export function newSave(): SaveData {
       reducedMotion: false,
       impactFrames: true,
       quality: "auto",
+      details: false,
     },
     tutorial: 0,
     loot: newLoot(),
+    builds: newBuilds(),
+    hallReady: false,
+    tips: [],
   };
 }
 
@@ -175,6 +206,10 @@ const MIGRATIONS: Record<number, (s: Record<string, unknown>) => void> = {
         inductions: num(s.inductions, 0),
       },
     };
+  },
+  // Builds arrive empty. The Hall's bar starts to rise, but nobody loses an induction they had earned.
+  2: (s) => {
+    s.hallReady = num(s.bestFt, 0) >= PRESTIGE.unlockFt;
   },
 };
 
@@ -234,6 +269,8 @@ function validateLoot(raw: unknown): LootSave {
   l.crafted = whole(raw.crafted);
   l.scrapped = whole(raw.scrapped);
   l.dice = whole(raw.dice, l.dice, 2 ** 32 - 1);
+  if (raw.guard === null || RARITIES.includes(raw.guard as Rarity)) l.guard = raw.guard as Rarity;
+  if (RARITIES.includes(raw.bulk as Rarity)) l.bulk = raw.bulk as Rarity;
   if (isObj(raw.seen))
     for (const [id, at] of Object.entries(raw.seen)) if (CARD[id]) l.seen[id] = num(at, 0);
   for (const i of l.items) l.seen[i.card] ??= i.at;
@@ -251,6 +288,33 @@ function validateLoot(raw: unknown): LootSave {
       l.reveal = { tier: r.tier as TierId, packs: Math.max(1, whole(r.packs, 1)), cards };
   }
   return l;
+}
+
+const abilityList = (v: unknown): AbilityId[] =>
+  Array.isArray(v)
+    ? [...new Set(v.filter((a): a is AbilityId => typeof a === "string" && a in ABILITY))].slice(
+        0,
+        2,
+      )
+    : [];
+/** Gear a build refers to may be gone. The reference stays, and putting the build on skips it. */
+function validateBuilds(raw: unknown): Build[] {
+  const out = newBuilds();
+  if (!Array.isArray(raw)) return out;
+  for (const b of out) {
+    const r = raw.find((x) => isObj(x) && x.goal === b.goal);
+    if (!isObj(r)) continue;
+    if (typeof r.name === "string" && r.name.trim()) b.name = r.name.trim().slice(0, BUILD_NAME);
+    b.powers = abilityList(r.powers);
+    if (!isObj(r.gear)) continue;
+    const gear = { ...STARTERS };
+    for (const slot of Object.keys(STARTERS) as Slot[]) {
+      const id = r.gear[slot];
+      if (typeof id === "string" && (/^g\d+$/.test(id) || ITEM[id]?.slot === slot)) gear[slot] = id;
+    }
+    b.gear = gear;
+  }
+  return out;
 }
 
 /** Turns anything into a valid save, or returns null if it is not one of ours. */
@@ -285,10 +349,11 @@ export function validate(raw: unknown): SaveData | null {
       if (copy ? CARD[copy.card].slot === slot : ITEM[id]?.slot === slot && s.owned.includes(id))
         s.equipped[slot] = id;
     }
-  if (Array.isArray(src.loadout))
-    s.loadout = [
-      ...new Set(src.loadout.filter((a): a is AbilityId => typeof a === "string" && a in ABILITY)),
-    ].slice(0, 2);
+  s.loadout = abilityList(src.loadout);
+  s.builds = validateBuilds(src.builds);
+  s.hallReady = src.hallReady === true;
+  if (Array.isArray(src.tips))
+    s.tips = [...new Set(src.tips.filter((t): t is string => typeof t === "string"))].slice(0, 99);
   s.bestFt = num(src.bestFt, 0);
   s.allTimeFt = Math.max(s.bestFt, num(src.allTimeFt, 0));
   s.biomes = Math.floor(num(src.biomes, 0, BIOMES.length - 1));
@@ -308,6 +373,7 @@ export function validate(raw: unknown): SaveData | null {
     s.settings.music = num(c.music, s.settings.music, 1);
     s.settings.sfx = num(c.sfx, s.settings.sfx, 1);
     if (typeof c.haptics === "boolean") s.settings.haptics = c.haptics;
+    if (typeof c.details === "boolean") s.settings.details = c.details;
     if (typeof c.impactFrames === "boolean") s.settings.impactFrames = c.impactFrames;
     if (typeof c.reducedMotion === "boolean") s.settings.reducedMotion = c.reducedMotion;
     if (["auto", "low", "medium", "high"].includes(c.quality as string))
@@ -352,6 +418,7 @@ export class SaveManager {
       const main = this.store?.getItem(KEY) ?? null;
       const save = parse(main);
       if (save) return save;
+      if (main) this.store?.setItem(ASIDE, main);
       const backup = parse(this.store?.getItem(BACKUP) ?? null);
       if (backup) {
         this.recovered = main !== null;

@@ -14,7 +14,7 @@ import { newSave } from "../src/state/save";
 const hits = Number(process.argv[2] ?? 60);
 const only = process.argv[3];
 const players = { casual: [0.075, 0.3], regular: [0.05, 0.5], expert: [0.02, 0.9] } as const;
-const stages = { early: [8, 5e3], middle: [25, 2e5], late: [45, 5e6] } as const;
+const stages = { early: [8, 5e3], middle: [25, 2e5], late: [45, 5e6], space: [70, 1e9] } as const;
 
 for (const [stage, [level, record]] of Object.entries(stages)) {
   if (only && only !== stage) continue;

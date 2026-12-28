@@ -34,7 +34,7 @@ import { bigCard, coins, compare, mini, modRow, statText, tokens, wornMods } fro
 import { icon } from "./icons";
 import { Opening } from "./opening";
 
-export type GearView = "locker" | "shop" | "book";
+export type GearView = "locker" | "shop" | "builds" | "book";
 type Sort = "new" | "rarity" | "rating" | "name" | "level";
 type Show = "all" | "fav" | "new" | "worn" | "spare";
 const SORTS: Record<Sort, string> = {
@@ -358,7 +358,15 @@ export class LootUI {
     if (t.name === "sort") this.sort = t.value as Sort;
     else if (t.name === "rarity") this.rarity = t.value as Rarity | "all";
     else if (t.name === "show") this.shown = t.value as Show;
-    else return false;
+    else if (t.name === "guard" || t.name === "bulk") {
+      const to = t.value === "none" ? null : (t.value as Rarity);
+      this.sure = "";
+      this.change((d) => {
+        if (t.name === "guard") d.loot.guard = to;
+        else d.loot.bulk = to!;
+        return true;
+      });
+    } else return false;
     this.limit = PER_VIEW;
     this.hooks.draw();
     return true;
@@ -409,7 +417,7 @@ export class LootUI {
           ? `<div class="odds"><table><thead><tr><th>Each card</th><th>Chance</th><th>Gear</th><th>Looks</th><th>Tokens</th></tr></thead><tbody>${list}</tbody></table>
         <p>${p.cards} cards and ${p.tokens} Clubhouse Tokens in every pack. Each card is drawn on its own with these chances. Gear, Looks and Tokens split each rarity further.</p>
         <p>If ${p.pity.within - 1} packs in a row have nothing ${RARITY[p.pity.rarity].name.toLowerCase()}${p.pity.rarity === "mythic" ? "" : " or better"}, the last card of the next one is ${p.pity.rarity === "mythic" ? "always mythic" : "drawn from those rarities only"}. The count never expires.</p>
-        <p>The price follows the record of your current career.${s.loot.opened[t] ? ` You have opened ${s.loot.opened[t]}.` : ""}</p></div>`
+        <p>The price rises more slowly than what a record hit earns, so packs get easier to afford as you improve.${s.loot.opened[t] ? ` You have opened ${s.loot.opened[t]}.` : ""}</p></div>`
           : ""
       }</li>`;
   }
@@ -420,7 +428,7 @@ export class LootUI {
     const n = this.unseen;
     const tab = (v: GearView, label: string, badge = "") =>
       `<button data-a="view" data-v="${v}" aria-pressed="${this.view === v}">${label}${badge}</button>`;
-    return `<div class="seg" role="group" aria-label="Gear section">${tab("locker", "Locker", n ? `<em>${n}</em>` : "")}${tab("shop", "Shop")}${tab("book", "Binder")}</div>`;
+    return `<div class="seg" role="group" aria-label="Gear section">${tab("locker", "Locker", n ? `<em>${n}</em>` : "")}${tab("shop", "Shop")}${tab("builds", "Builds")}${tab("book", "Binder")}</div>`;
   }
 
   private filtered(): GearItem[] {
@@ -508,7 +516,7 @@ export class LootUI {
     const clear = !extra.length
       ? ""
       : this.sure === "spares"
-        ? `<div class="clear"><p>Dismantle ${extra.length} weaker ${extra.length === 1 ? "copy" : "copies"}, epic and below, for ${worth} tokens? Your best copy of each card stays.</p><div class="two"><button class="big alt small" data-a="ask" data-v="">Keep them</button><button class="big danger small" data-a="scrap-spares" data-v="">Dismantle</button></div></div>`
+        ? `<div class="clear"><p>Dismantle ${extra.length} weaker ${extra.length === 1 ? "copy" : "copies"}, ${s.loot.bulk} and below, for ${worth} tokens? Your best copy of each card stays.</p><div class="two"><button class="big alt small" data-a="ask" data-v="">Keep them</button><button class="big danger small" data-a="scrap-spares" data-v="">Dismantle</button></div></div>`
         : `<button class="link" data-a="ask" data-v="spares">Dismantle ${extra.length} spare ${extra.length === 1 ? "copy" : "copies"} for ${worth} tokens</button>`;
     return `<div class="tabs" role="group" aria-label="Gear type">${slots}</div>
       <div class="scroll"><div class="filters"><input name="find" type="search" value="${esc(this.query)}" placeholder="Search" aria-label="Search your cards" autocomplete="off">
@@ -520,7 +528,16 @@ export class LootUI {
         .map(([v, l]) => option(v, l, this.sort))
         .join("")}</select></div>
       ${strip ? `<ul class="setstrip">${strip}</ul>` : ""}<div data-grid>${this.grid()}</div>
-      <p class="count">${s.loot.items.length} of ${LOCKER_SIZE} spaces used</p>${clear}${this.unseen ? `<button class="link" data-a="seen-all" data-v="">Mark all as seen</button>` : ""}</div>`;
+      <p class="count">${s.loot.items.length} of ${LOCKER_SIZE} spaces used</p>${clear}${s.loot.items.length ? this.rules() : ""}${this.unseen ? `<button class="link" data-a="seen-all" data-v="">Mark all as seen</button>` : ""}</div>`;
+  }
+
+  /** What dismantling may never touch. */
+  private rules(): string {
+    const { guard, bulk } = this.save.loot;
+    const top = (r: Rarity) => `${RARITY[r].name}${r === "mythic" ? "" : " and better"}`;
+    return `<div class="rules"><label>Always protect<select name="guard">${(["rare", "epic", "legendary", "mythic"] as Rarity[]).map((r) => option(r, top(r), guard ?? "none")).join("")}${option("none", "Nothing extra", guard ?? "none")}</select></label>
+      <label>Clear spares up to<select name="bulk">${(["common", "uncommon", "rare", "epic", "legendary"] as Rarity[]).map((r) => option(r, RARITY[r].name, bulk)).join("")}</select></label>
+      <p>Favorites, locked cards, saved builds and anything you're wearing are always safe.</p></div>`;
   }
 
   // ------------------------------------------------------------------- binder
@@ -592,6 +609,8 @@ export class LootUI {
     const now = wornMods(s, c.slot);
     const diff = worn || c.cosmetic ? "" : compare(now.mods, itemMods(g));
     const safe = loot.isSafe(s, g);
+    const guarded = loot.isGuarded(s, g);
+    const used = loot.buildWith(s, g);
     const value = loot.scrapValue(g);
     const have = s.loot.tokens;
     const fuel = loot.mergeable(s, g).length;
@@ -608,10 +627,12 @@ export class LootUI {
         <button class="price" data-a="merge" data-v="${g.id}" ${fuel && loot.canLevel(g) ? "" : "disabled"}>${icon("merge")}Merge<small>${fuel ? `${fuel} spare ${fuel === 1 ? "copy" : "copies"}` : "No spare copies"}</small></button></div><p>Merging uses up one spare copy of this card for a free level, and keeps the better roll of any modifier they share.</p></section>`;
     const big = rankOf(c.rarity) >= 4;
     const bin = safe
-      ? `<p class="need">${worn ? "Equipped" : g.fav ? "Favorite" : "Locked"} cards can't be dismantled</p>`
-      : this.sure === g.id
-        ? `<p class="lead"><b>Dismantle this ${RARITY[c.rarity].name.toLowerCase()} card?</b> It can't be undone.</p><div class="two"><button class="big alt small" data-a="ask" data-v="">Keep it</button><button class="big danger small" data-a="scrap" data-v="${g.id}">Dismantle</button></div>`
-        : `<button class="link" data-a="${big ? "ask" : "scrap"}" data-v="${g.id}">Dismantle for ${value} tokens</button>`;
+      ? `<p class="need">${worn ? "Equipped cards" : g.fav ? "Favorite cards" : g.lock ? "Locked cards" : `Cards in a saved build (${esc(used!.name)})`} can't be dismantled</p>`
+      : guarded
+        ? `<p class="need">${icon("lock")} Protected. To dismantle it, change "Always protect" at the bottom of your locker.</p>`
+        : this.sure === g.id
+          ? `<p class="lead"><b>Dismantle this ${RARITY[c.rarity].name.toLowerCase()} card?</b> It can't be undone.</p><div class="two"><button class="big alt small" data-a="ask" data-v="">Keep it</button><button class="big danger small" data-a="scrap" data-v="${g.id}">Dismantle</button></div>`
+          : `<button class="link" data-a="${big ? "ask" : "scrap"}" data-v="${g.id}">Dismantle for ${value} tokens</button>`;
     return `${bigCard(c, g)}
       <div class="two">${worn ? `<button class="big alt small" data-a="take-off" data-v="${g.id}">Take off</button>` : `<button class="big small" data-a="wear" data-v="${g.id}">Equip</button>`}<div class="toggles">${toggle("fav", "star", "Favorite", "Favorite")}${toggle("lock", "lock", "Locked", "Lock")}</div></div>
       ${worn || c.cosmetic ? "" : `<section class="work"><h3>Against your ${now.def.name}</h3>${diff ? `<ul class="diff">${diff}</ul>` : "<p>No difference in stats.</p>"}</section>`}

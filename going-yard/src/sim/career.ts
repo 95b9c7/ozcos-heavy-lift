@@ -41,6 +41,8 @@ export interface CareerOptions {
   bounceSkill: number;
   seed: number;
   save?: SaveData;
+  /** Stop as soon as the career record reaches this many feet. */
+  until?: number;
 }
 export interface AttemptLog {
   n: number;
@@ -57,10 +59,15 @@ export interface AttemptLog {
 }
 
 /** Fly one attempt headlessly, using abilities the way a sensible player would. */
-export function autoplay(f: Flight, rng: Rng, bounceSkill: number): void {
+export function autoplay(
+  f: Flight,
+  rng: Rng,
+  bounceSkill: number,
+  dt: number = PHYSICS.fixedDt,
+): void {
   let decided = -1;
   while (!f.done && f.time < 400) {
-    f.step(PHYSICS.fixedDt);
+    f.step(dt);
     f.events.length = 0;
     if (!f.rolling && f.bounces !== decided && f.vy < 0 && f.timeToGround() < 0.1) {
       decided = f.bounces;
@@ -131,6 +138,7 @@ export function simulateCareer(o: CareerOptions): { log: AttemptLog[]; save: Sav
       packs: TIERS.reduce((t, k) => t + save.loot.opened[k], 0),
       packPrice: packPrice(save, TIERS.filter((t) => packUnlocked(save, t)).at(-1)!),
     });
+    if (o.until && save.bestFt >= o.until) break;
   }
   return { log, save };
 }

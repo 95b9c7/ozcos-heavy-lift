@@ -39,6 +39,7 @@ export type FlightEvent =
       speed: number;
       surface: SurfaceId;
       power: boolean;
+      sweet: boolean;
     }
   | { t: "roll" }
   | {
@@ -62,6 +63,9 @@ export type FlightEvent =
   | { t: "unique"; id: UniqueId }
   | { t: "stop" };
 
+/** What was carrying the ball. */
+export type Carry = "bat" | "bounce" | "power" | "stunt" | "ability" | "roll";
+
 export const CHUNK = 48;
 const AHEAD = 11;
 const GOOD_LANDING: Partial<Record<ObjectId, number>> = {
@@ -79,6 +83,34 @@ const BAD_LANDING: Partial<Record<ObjectId, number>> = {
 /** From here up, there is no ordinary gravity. */
 const FAR = BIOMES.findIndex((b) => b.id === "atmosphere");
 const FREE_ORBS: AbilityId[] = ["rocket", "magnet", "gravity", "superBounce"];
+
+/** Share of this step's path, 0..1, that lies inside one slab. Writes into `span`. */
+const span = { from: 0, to: 1 };
+function clip(p: number, d: number, c: number, h: number): boolean {
+  if (d < 1e-9 && d > -1e-9) return Math.abs(p - c) <= h;
+  const a = (c - h - p) / d;
+  const b = (c + h - p) / d;
+  span.from = Math.max(span.from, a < b ? a : b);
+  span.to = Math.min(span.to, a < b ? b : a);
+  return span.from <= span.to;
+}
+/** Does the ball's path this step cross the box? No allocation: this runs 120 times a second. */
+function sweep(
+  px: number,
+  py: number,
+  pz: number,
+  dx: number,
+  dy: number,
+  dz: number,
+  o: WorldObject,
+  hx: number,
+  hy: number,
+  hz: number,
+): boolean {
+  span.from = 0;
+  span.to = 1;
+  return clip(px, dx, o.x, hx) && clip(py, dy, o.y, hy) && clip(pz, dz, o.z, hz);
+}
 
 /**
  * One baseball, from the bat to a standstill. Pure simulation: no rendering, audio or DOM.
@@ -107,6 +139,7 @@ export class Flight {
   smashes = 0;
   bounces = 0;
   powerBounces = 0;
+  sweetBounces = 0;
   maxSpeed = 0;
   maxAltitude = 0;
   carryX = 0;
@@ -135,6 +168,17 @@ export class Flight {
   private nextChunk = 0;
   private lock = 0;
   private armed = false;
+  private sweet = false;
+  private by: Carry = "bat";
+  /** Ground covered under each kind of push, in world units. */
+  readonly reach: Record<Carry, number> = {
+    bat: 0,
+    bounce: 0,
+    power: 0,
+    stunt: 0,
+    ability: 0,
+    roll: 0,
+  };
   private sinceBounce = 9;
   private grace = false;
   private readonly mix: BiomeMix = { a: 0, b: 0, t: 0 };
@@ -195,10 +239,24 @@ export class Flight {
     if (this.done || this.rolling || this.charges <= 0 || this.lock > 0) return "none";
     if (this.sinceBounce < PB.grace && this.grace) {
       this.grace = false;
+      this.sweet = true;
+      this.by = "power";
       this.powerBounce(Math.abs(this.vy) / 0.5);
+      this.sweet = false;
+      this.events.push({
+        t: "bounce",
+        x: this.x,
+        y: this.y,
+        z: this.z,
+        speed: 14,
+        surface: this.surface(),
+        power: true,
+        sweet: true,
+      });
       return "power";
     }
     if (this.timeToGround() <= PB.window) {
+      if (!this.armed) this.sweet = this.timeToGround() <= PB.sweet;
       this.armed = true;
       return "power";
     }
@@ -228,6 +286,7 @@ export class Flight {
 
   trigger(id: AbilityId, free: boolean): void {
     this.events.push({ t: "ability", id, free });
+    if (id !== "double" && id !== "magnet" && id !== "ghost") this.by = "ability";
     this.addCombo(1);
     const more = 1 + this.stats.boost;
     switch (id) {
@@ -279,7 +338,8 @@ export class Flight {
     biomeMix(this.x, this.mix);
     const { a, b, t } = this.mix;
     const dragScale = lerp(BIOMES[a].drag, BIOMES[b].drag, t);
-    const fatigue = Math.max(0, this.time - P.fatigueAfter) * 0.2;
+    const heavy = Math.max(0, this.time - P.heavyAfter);
+    const fatigue = Math.max(0, this.time - P.fatigueAfter) * 0.2 + heavy * heavy * 0.02;
 
     if (this.fx.rocket > 0) this.vx += (24 + this.ref * 0.4) * (1 + this.stats.boost) * dt;
 
@@ -307,6 +367,7 @@ export class Flight {
     const pz = this.z;
     this.x += this.vx * dt;
     this.z += this.vz * dt;
+    this.reach[this.rolling ? "roll" : this.by] += this.vx * dt;
     if (!this.rolling) this.y += this.vy * dt;
     this.collide(px, py, pz, dt);
     if (this.done) return;
@@ -324,8 +385,9 @@ export class Flight {
       this.events.push({ t: "biome", index: bi });
       if (bi >= FAR && this.has("cosmicSlugger")) {
         this.events.push({ t: "unique", id: "cosmicSlugger" });
+        this.by = "ability";
         this.airborne();
-        this.vx += 4 + this.ref * 0.1;
+        this.vx += 3 + this.ref * 0.07;
         this.vy = Math.max(this.vy, 0) + 7 + this.ref * 0.03;
       }
     }
@@ -344,10 +406,11 @@ export class Flight {
     const { a, b, t } = this.mix;
     return (
       P.gravity *
+      (1 + Math.max(0, this.time - P.heavyAfter) * P.heavyRate) *
       lerp(BIOMES[a].gravity, BIOMES[b].gravity, t) *
       this.stats.gravity *
       (a >= FAR ? this.stats.farGravity : 1) *
-      (this.fx.gravity > 0 ? 0.34 : this.fx.float > 0 ? 0.8 : 1)
+      (this.fx.gravity > 0 ? 0.34 : this.fx.float > 0 ? (a >= FAR ? 0.82 : 0.94) : 1)
     );
   }
 
@@ -367,6 +430,7 @@ export class Flight {
       return;
     }
     if (this.once("phoenix")) {
+      this.by = "ability";
       this.airborne();
       this.vx += 8 + this.ref * 0.15;
       this.vy = 11 + this.ref * 0.08;
@@ -417,12 +481,13 @@ export class Flight {
       loss = 0;
     }
     if (this.bounces === 1 && this.once("gravityBreaker"))
-      this.fx.gravity = Math.max(this.fx.gravity, 4);
+      this.fx.gravity = Math.max(this.fx.gravity, biomeIndexAt(this.x) >= FAR ? 3.5 : 1.5);
     if (this.has("moonwalk")) this.fx.float = 1;
     this.rolling = false;
     this.sinceBounce = 0;
     this.grace = !this.armed;
     let power = false;
+    this.by = this.meteor || this.superArmed ? "ability" : this.armed ? "power" : "bounce";
     if (this.meteor) {
       this.meteor = false;
       const more = 1 + this.stats.boost;
@@ -442,7 +507,8 @@ export class Flight {
       this.vy = impact * e;
       this.vx *= 1 - loss * clamp(0.35 + impact / 40, 0.35, 1);
     }
-    this.armed = false;
+    const sweet = this.sweet && this.by === "power";
+    this.armed = this.sweet = false;
     this.bounces++;
     if (impact > 1.5 || power)
       this.events.push({
@@ -453,6 +519,7 @@ export class Flight {
         speed: impact,
         surface: id,
         power,
+        sweet,
       });
     if (this.vy < P.minBounceSpeed) {
       this.rolling = true;
@@ -471,8 +538,12 @@ export class Flight {
     const z = this.zest();
     this.vy = Math.max(9, impact * lerp(0.74, PB.restitution, z));
     this.vx = this.vx * (1 + 0.04 * z) + (2 + this.ref * 0.03) * z;
+    if (this.sweet) {
+      this.sweetBounces++;
+      this.vx *= 1 + PB.sweetSpeed;
+    }
     this.airborne();
-    this.addCombo(2);
+    this.addCombo(this.sweet ? 3 : 2);
   }
 
   private addCombo(n: number): void {
@@ -514,36 +585,12 @@ export class Flight {
         }
       }
       const reach = P.ballRadius + (d.role === "pickup" ? 1.5 : 0.1);
-      if (this.sweep(px, py, pz, dx, dy, dz, o, d.hx + reach, d.hy + reach, d.hz + reach))
-        this.touch(o);
+      // Nearly everything is nowhere near. Reject it on one axis before the full test.
+      const hx = d.hx + reach;
+      if (o.x - hx > (dx > 0 ? px + dx : px) || o.x + hx < (dx > 0 ? px : px + dx)) continue;
+      if (sweep(px, py, pz, dx, dy, dz, o, hx, d.hy + reach, d.hz + reach)) this.touch(o);
       if (this.done) return;
     }
-  }
-
-  private sweep(
-    px: number,
-    py: number,
-    pz: number,
-    dx: number,
-    dy: number,
-    dz: number,
-    o: WorldObject,
-    hx: number,
-    hy: number,
-    hz: number,
-  ): boolean {
-    let t0 = 0;
-    let t1 = 1;
-    const axis = (p: number, d: number, c: number, h: number): boolean => {
-      if (Math.abs(d) < 1e-9) return Math.abs(p - c) <= h;
-      let a = (c - h - p) / d;
-      let b = (c + h - p) / d;
-      if (a > b) [a, b] = [b, a];
-      t0 = Math.max(t0, a);
-      t1 = Math.min(t1, b);
-      return t0 <= t1;
-    };
-    return axis(px, dx, o.x, hx) && axis(py, dy, o.y, hy) && axis(pz, dz, o.z, hz);
   }
 
   private touch(o: WorldObject): void {
@@ -575,6 +622,7 @@ export class Flight {
         if (worth > 1) this.addCombo(1);
       }
     } else if (d.role === "zone") {
+      this.by = "stunt";
       this.airborne();
       if (o.id === "windTunnel") {
         const z = this.zest();
@@ -583,6 +631,7 @@ export class Flight {
       } else this.fx.gravity = Math.max(this.fx.gravity, 3);
       this.addCombo(1);
     } else if (d.role === "launch") {
+      this.by = "stunt";
       this.airborne();
       const up = Math.abs(this.vy);
       const z = this.zest();

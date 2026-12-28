@@ -38,7 +38,7 @@ export function payout(
   if (f.launch.crit) add("Critical hit", base * 0.2);
   add(`${pitch.name} bonus`, base * pitch.bonus);
   // Pickups scale with how far out they were found, so they matter at every stage.
-  const pick = payoutFor(Math.max(f.coinFt, Math.min(ft, 400)));
+  const pick = f.stats.pickups * payoutFor(Math.max(f.coinFt, Math.min(ft, 400)));
   add(`${f.coins} ${f.coins === 1 ? "coin" : "coins"}`, f.coins * Math.max(2, pick * E.coinShare));
   add(
     `${f.gems} ${f.gems === 1 ? "jackpot" : "jackpots"}`,
@@ -88,7 +88,7 @@ export function bulkCost(
 /** Prices follow the payout curve at the item's unlock distance, so they stay in step with income. */
 export const itemPrice = (i: ItemDef): number => {
   if (i.unlockFt === 0) return 0;
-  return tidy(payoutFor(i.unlockFt) * RARITY[i.rarity].priceFactor * 1.6);
+  return tidy(payoutFor(i.unlockFt) * RARITY[i.rarity].priceFactor * E.gearPrice);
 };
 
 /** Hall of Fame rings for a career that reached `bestFt`. */

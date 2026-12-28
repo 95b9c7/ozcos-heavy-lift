@@ -4,6 +4,7 @@ import {
   LOCKER_SIZE,
   MAX_LEVEL,
   PACK,
+  PACK_PRICE_RISE,
   POLISH,
   REPEATS,
   REWARDS,
@@ -14,7 +15,7 @@ import {
 import { Rng, hash2 } from "../core/rng";
 import { payoutFor, tidy } from "../sim/economy";
 import { type GearItem, itemMods, rating, rollMods, rollModifier, rollPack } from "../sim/gear";
-import type { Reveal, SaveData } from "./save";
+import type { Build, Reveal, SaveData } from "./save";
 
 /**
  * Every change to packs, copies and tokens. Each function checks, then applies the whole change to
@@ -34,7 +35,15 @@ export const find = (s: SaveData, id: string): GearItem | undefined =>
   s.loot.items.find((i) => i.id === id);
 export const cardOf = (g: GearItem): CardDef => CARD[g.card];
 export const isWorn = (s: SaveData, g: GearItem): boolean => s.equipped[cardOf(g).slot] === g.id;
-export const isSafe = (s: SaveData, g: GearItem): boolean => !!g.fav || !!g.lock || isWorn(s, g);
+/** The first saved build that uses this copy. */
+export const buildWith = (s: SaveData, g: GearItem): Build | undefined =>
+  s.builds.find((b) => b.gear?.[cardOf(g).slot] === g.id);
+/** Never used up by merging or dismantling. */
+export const isSafe = (s: SaveData, g: GearItem): boolean =>
+  !!g.fav || !!g.lock || isWorn(s, g) || !!buildWith(s, g);
+/** Too good to dismantle under the player's own locker rule. Merging copies is still fine. */
+export const isGuarded = (s: SaveData, g: GearItem): boolean =>
+  s.loot.guard !== null && rankOf(cardOf(g).rarity) >= rankOf(s.loot.guard);
 
 function addItem(s: SaveData, card: string, mods: GearItem["mods"]): Reveal {
   const l = s.loot;
@@ -55,9 +64,15 @@ function addItem(s: SaveData, card: string, mods: GearItem["mods"]): Reveal {
 // -------------------------------------------------------------------- packs
 
 export const packUnlocked = (s: SaveData, t: TierId): boolean => s.allTimeFt >= PACK[t].unlockFt;
-/** Follows the payout at this career's record, so a pack costs about the same effort all game. */
-export const packPrice = (s: SaveData, t: TierId): number =>
-  tidy(PACK[t].price * payoutFor(Math.max(s.bestFt, PACK[t].unlockFt, 300)));
+/**
+ * Starts at the payout where the pack unlocks and rises more slowly than income does, so a new
+ * record always leaves packs easier to afford, never harder.
+ */
+export const packPrice = (s: SaveData, t: TierId): number => {
+  const start = payoutFor(Math.max(PACK[t].unlockFt, 300));
+  const now = payoutFor(Math.max(s.bestFt, PACK[t].unlockFt, 300));
+  return tidy(PACK[t].price * start * (now / start) ** PACK_PRICE_RISE);
+};
 export const packCount = (s: SaveData): number => TIERS.reduce((n, t) => n + s.loot.packs[t], 0);
 
 export function buyPack(s: SaveData, t: TierId): boolean {
@@ -158,19 +173,20 @@ export const scrapValue = (g: GearItem): number => {
   // Always less than the cheapest way of gaining those levels, by tokens or by merging.
   return Math.floor(TOKENS[cardOf(g).rarity].scrap * (1 + g.level * 0.5));
 };
-/** All or nothing: refuses if any copy is worn, favourited, locked or missing. */
+/** All or nothing: refuses if any copy is worn, kept, in a build, protected or missing. */
 export function scrap(s: SaveData, ids: readonly string[]): number {
   const set = new Set(ids);
   const list = s.loot.items.filter((i) => set.has(i.id));
-  if (!list.length || list.length !== set.size || list.some((g) => isSafe(s, g))) return 0;
+  if (!list.length || list.length !== set.size || list.some((g) => isSafe(s, g) || isGuarded(s, g)))
+    return 0;
   const gain = list.reduce((n, g) => n + scrapValue(g), 0);
   s.loot.items = s.loot.items.filter((i) => !set.has(i.id));
   s.loot.scrapped += list.length;
   earn(s, gain);
   return gain;
 }
-/** Spare copies safe to clear in one go: never worn, kept, new, legendary or mythic. */
-export function spares(s: SaveData, upTo: Rarity = "epic"): GearItem[] {
+/** Weaker copies safe to clear in one go: never worn, kept, new, in a build or protected. */
+export function spares(s: SaveData, upTo: Rarity = s.loot.bulk): GearItem[] {
   const best = new Map<string, GearItem>();
   const better = (a: GearItem, b: GearItem) =>
     rating(itemMods(a)) > rating(itemMods(b)) || (isSafe(s, a) && !isSafe(s, b));
@@ -182,6 +198,7 @@ export function spares(s: SaveData, upTo: Rarity = "epic"): GearItem[] {
     (g) =>
       best.get(g.card) !== g &&
       !isSafe(s, g) &&
+      !isGuarded(s, g) &&
       !g.fresh &&
       rankOf(cardOf(g).rarity) <= rankOf(upTo),
   );

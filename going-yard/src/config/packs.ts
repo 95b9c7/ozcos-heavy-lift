@@ -178,6 +178,9 @@ export const MOD_KEYS = Object.keys(MOD_MAX) as StatKey[];
 /** A set's favoured modifiers are this much more likely. */
 export const LEAN_WEIGHT = 2.5;
 
+/** How closely pack prices follow income as records grow: 1 keeps pace, 0 never moves. */
+export const PACK_PRICE_RISE = 0.75;
+
 /**
  * Ceiling on what pack gear can add to each stat, counting cards, levels and set bonuses together.
  * Gains count in full up to 60% of it and then taper, so no stack of cards breaks the physics.
@@ -193,7 +196,7 @@ export const CAPS: Record<StatKey, number> = {
   crit: 0.42,
   critPower: 2.6,
   luck: 0.1,
-  earn: 3.4,
+  earn: 3.8,
   boost: 0.8,
   tough: 0.75,
   env: 0.6,

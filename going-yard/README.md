@@ -71,8 +71,19 @@ src/game.ts  connects them and owns the frame loop
 
 Change `src/config` and never the logic. `balance.ts` holds physics, timing windows, payouts and
 prestige. Run `npm run sim` afterwards. It prints distance and income by attempt, and when each
-place is first reached. The current target is roughly 1,000,000 ft after 90 to 110 attempts for a
-regular player who ignores packs, and sooner for a sharp one.
+place is first reached. `npx tsx tools/progression.ts career regular` compares four ways to play, and
+`npx tsx tools/progression.ts prestige regular free 25` plays 25 inductions in a row. Targets and
+the latest results are in [docs/ROADMAP.md](docs/ROADMAP.md).
+
+Launch power, aerodynamics and rings count in full to a knee and then taper (`soften`, `ringWeight`).
+Lasting earnings bonuses add to each other before gear multiplies them. Without both rules, careers
+after the tenth induction last three swings.
+
+## Builds
+
+Five saved outfits hold gear, looks and powers. `src/sim/advisor.ts` recommends gear by flying the
+same simulated swings with each candidate outfit. It never looks at rarity. It works in slices of a
+few milliseconds, so the screen stays responsive. Cards used in a build cannot be dismantled.
 
 ## Dugout Packs
 
@@ -89,14 +100,14 @@ ten hits, inductions, packs caught in flight) or bought with coins. There is no 
   crafts. Every card can be crafted directly for a fixed token price once its tier is unlocked.
 - **Ceilings:** pack stats taper towards `CAPS`, so no mix of cards breaks the physics.
 - **Tuning:** `npx tsx tools/simulate-loot.ts` compares measured odds with the tables and plays four
-  bot styles. `npx tsx tools/compare-builds.ts` compares the six sets. A regular player reaches
-  1,000,000 ft around attempt 95 without packs, 58 with the free ones and 38 when buying more.
-  Golden Glove earns the most, Power Hitter suits accurate hitters, and Cosmic, the last and rarest
-  set, flies furthest late on.
+  bot styles. `npx tsx tools/compare-builds.ts` compares the six sets. Golden
+  Glove earns the most everywhere, Cosmic flies furthest beyond the clouds and the others lead in
+  between. A test holds Golden Glove to that.
 
 ## Hall of Fame
 
-Unlocks at 1,000,000 ft and is always optional.
+Unlocks at 1,000,000 ft and is always optional. Each induction raises the distance the next one needs:
+4M, 9M, 16M and so on (`hallBar`).
 
 - **Resets:** coins, upgrades, shop gear and the career record.
 - **Keeps:** packs, cards, tokens, rings, all-time record, achievements and their gear, lifetime stats, settings.
@@ -104,14 +115,6 @@ Unlocks at 1,000,000 ft and is always optional.
 
 ## Status
 
-Built: all 16 places, 10 upgrades, seven gear slots, Dugout Packs with crafting and a binder, eight power-ups, combos, achievements, Hall of
-Fame, audio, PWA and offline play.
-
-Not built:
-
-- Exclusive environments and extra upgrade categories as Hall of Fame rewards.
-- Daily challenges, leaderboards, skill trees, seasonal events, customization, ghost replay
-  and offline training. These were deferred in the brief.
-
-Not yet verified: frame rate, haptics and sound on physical phones. See
-[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+The expansion plan, balance results, known issues and the phone checklist live in
+[docs/ROADMAP.md](docs/ROADMAP.md). Not yet verified: frame rate, haptics and sound on physical
+phones. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
