@@ -209,6 +209,33 @@ Median of 60 runs. Stars are averages out of 3.
 Bots aim drops as well as they time swings, which flatters them in Target Practice. Its goals are the
 ones most worth checking by hand.
 
+## Phase 3
+
+- [x] Career XP and ten ranks, kept through inductions, with packs, tokens and three exclusive items
+- [x] Promotion screen, rank on the home screen, XP on every results screen
+- [x] Lifetime statistics: 38 figures in five groups
+- [x] Save version 5. Older saves start at a rank estimated from what they had already done
+- [x] Debug: grant XP, set a rank. `npx tsx tools/ranks.ts regular 120` for pacing
+- [ ] Four skill trees, with points from career rank
+- [ ] Stadiums, starting with the High School field at rank 2
+- [ ] Career challenges from Minor League
+
+### Ranks
+
+Numbers are in `config/ranks.ts`. Everything that repeats inside a hit has a limit, so a perfect swing
+with good bounces earns over 2.5 times what a weak, untouched one does. Ranks don't depend on records,
+so they climb at the same pace after an induction. Hits needed, and hours including menus, for bots
+that retire at every chance:
+
+| Player  | High School | College | Minor | Major | All-Star   | MVP         |
+| ------- | ----------- | ------- | ----- | ----- | ---------- | ----------- |
+| Casual  | 4           | 13      | 25    | 45    | 76 (1.2 h) | 115 (1.9 h) |
+| Regular | 4           | 12      | 24    | 40    | 67 (0.9 h) | 111 (1.8 h) |
+| Expert  | 2           | 7       | 13    | 29    | 51 (0.8 h) | 93 (1.5 h)  |
+
+The top three ranks were not simulated. The ladder lists only rewards that exist. Trees, stadiums and
+challenges join it as they are built.
+
 ## Soundtrack: "Out of the Park"
 
 One piece, 112 BPM, 7/4 as 3+2+2, D Dorian, 16 measures (60 s). It starts at the first touch and
@@ -250,6 +277,7 @@ None of this has been done. Use one recent iPhone (Safari) and one mid-range And
 - [ ] The bass line can be heard on the phone's own speaker, and nothing sounds harsh for ten minutes
 - [ ] Music carries on without a stumble through a long flight, and does not drain or heat the phone
 - [ ] The ghost is easy to tell from the ball, and event banners don't distract from the pitch
+- [ ] The promotion screen appears at a good moment and doesn't interrupt a quick "Again"
 - [ ] Vibration on Android. iPhones have none in Safari
 - [ ] Finding a build finishes within about ten seconds and the screen keeps moving
 - [ ] Target Practice: the drop feels fair, and the ring is easy to follow

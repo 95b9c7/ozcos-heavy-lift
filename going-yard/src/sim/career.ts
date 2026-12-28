@@ -27,6 +27,7 @@ import { Flight } from "./flight";
 import { type Mods, itemMods, resolve } from "./gear";
 import { choosePitch, classify, launchFor } from "./hitting";
 import { computeStats } from "./stats";
+import { hitXp, total } from "./xp";
 
 /**
  * What a bot does with its money. "upgrades" never opens a pack or buys gear. "shop" adds shop gear.
@@ -111,6 +112,7 @@ export function simulateCareer(o: CareerOptions): { log: AttemptLog[]; save: Sav
     autoplay(f, rng, o.bounceSkill);
     const pay = payout(f, pitch, save.bestFt, save.biomes);
     save.coins += pay.total;
+    save.xp += total(hitXp(f, save.bestFt, save.allTimeFt));
     save.bestFt = Math.max(save.bestFt, f.feet);
     save.allTimeFt = Math.max(save.allTimeFt, f.feet);
     save.stats.attempts++;
@@ -197,7 +199,7 @@ function spendLoot(save: SaveData): void {
 function shop(save: SaveData, gear: boolean): number {
   let bought = 0;
   for (const i of gear ? ITEMS : []) {
-    if (i.rings || save.owned.includes(i.id) || i.unlockFt > save.bestFt) continue;
+    if (i.rings || i.rank || save.owned.includes(i.id) || i.unlockFt > save.bestFt) continue;
     const price = itemPrice(i);
     if (price > save.coins) continue;
     save.coins -= price;

@@ -11,6 +11,9 @@ import type { Pitch } from "../sim/hitting";
 import type { Ghost } from "../sim/ghost";
 import { type PlayerStats, computeStats } from "../sim/stats";
 import { PACKS, type TierId } from "../config/packs";
+import { XP, rankAt } from "../config/ranks";
+import { outfit } from "../sim/gear";
+import { type XpLine, hitXp, total } from "../sim/xp";
 import type { Run } from "../sim/modes";
 import * as loot from "./loot";
 import { type RunResult, settleRun } from "./modes";
@@ -31,6 +34,14 @@ export interface AttemptResult {
   found: TierId[];
   /** Packs and tokens earned by reaching something. */
   rewards: loot.Granted[];
+  /** Career XP before the hit, and what it added. */
+  xpBefore: number;
+  xp: XpLine[];
+}
+/** Exclusive gear for every rank reached. */
+function wearRank(s: SaveData): void {
+  for (const i of ITEMS)
+    if (i.rank && rankAt(s.xp) + 1 >= i.rank && !s.owned.includes(i.id)) s.owned.push(i.id);
 }
 export type BuyAmount = 1 | 10 | "max";
 export const MAX_LOADOUT = 2;
@@ -42,6 +53,7 @@ export class Progress {
     this.data = saves.load();
     // Older saves may already have earned some. New players start with none.
     this.late = loot.claimRewards(this.data);
+    wearRank(this.data);
     if (this.late.length) this.commit();
   }
   /** Rewards handed over when this save was opened. */
@@ -50,6 +62,7 @@ export class Progress {
   replace(data: SaveData): void {
     this.data = data;
     this.late = loot.claimRewards(data);
+    wearRank(data);
     this.commit();
   }
   /**
@@ -70,13 +83,29 @@ export class Progress {
   /** Achievements can earn packs, so they are always checked first. */
   private settleRewards() {
     const achievements = this.checkAchievements();
-    return { achievements, rewards: loot.claimRewards(this.data) };
+    const rewards = loot.claimRewards(this.data);
+    wearRank(this.data);
+    return { achievements, rewards };
   }
   get stats(): PlayerStats {
     return computeStats(this.data);
   }
   commit(): void {
     this.saves.save(this.data);
+  }
+
+  private pay(coins: number): void {
+    this.data.coins -= coins;
+    this.data.stats.coinsSpent += coins;
+  }
+  /** Career rank, counted from 1. */
+  get rank(): number {
+    return rankAt(this.data.xp) + 1;
+  }
+  /** The new rank has been shown. */
+  celebrated(): void {
+    this.data.rankSeen = this.rank;
+    this.commit();
   }
 
   // Upgrades
@@ -95,7 +124,7 @@ export class Progress {
   buyUpgrade(id: UpgradeId, amount: BuyAmount): boolean {
     const q = this.quote(id, amount);
     if (!q.affordable || q.levels === 0) return false;
-    this.data.coins -= q.cost;
+    this.pay(q.cost);
     this.data.upgrades[id] += q.levels;
     this.commit();
     return true;
@@ -108,7 +137,7 @@ export class Progress {
         .map((u) => ({ u, cost: upgradeCost(u, this.data.upgrades[u.id]) }))
         .sort((a, b) => a.cost - b.cost)[0];
       if (!next || next.cost > this.data.coins) break;
-      this.data.coins -= next.cost;
+      this.pay(next.cost);
       this.data.upgrades[next.u.id]++;
       n++;
     }
@@ -123,13 +152,13 @@ export class Progress {
   itemState(i: ItemDef): "equipped" | "owned" | "buyable" | "poor" | "locked" {
     if (this.data.equipped[i.slot] === i.id) return "equipped";
     if (this.data.owned.includes(i.id)) return "owned";
-    if (i.rings || i.unlockFt > this.data.allTimeFt) return "locked";
+    if (i.rings || i.rank || i.unlockFt > this.data.allTimeFt) return "locked";
     return itemPrice(i) <= this.data.coins ? "buyable" : "poor";
   }
   buyItem(id: string): boolean {
     const i = ITEM[id];
     if (!i || this.itemState(i) !== "buyable") return false;
-    this.data.coins -= itemPrice(i);
+    this.pay(itemPrice(i));
     this.data.owned.push(id);
     this.data.equipped[i.slot] = id;
     this.commit();
@@ -173,6 +202,9 @@ export class Progress {
     const ft = f.feet;
     const previousBest = d.bestFt;
     const allTimeBefore = d.allTimeFt;
+    const xpBefore = d.xp;
+    const xp = hitXp(f, previousBest, allTimeBefore);
+    d.xp += total(xp);
     const pay = payout(f, pitch, previousBest, d.biomes);
     const discovered = BIOMES.slice(d.biomes + 1, f.furthestBiome + 1).map((b) => b.name);
     const homeRun = f.carryX >= xAtFeet(300);
@@ -190,6 +222,14 @@ export class Progress {
     if (f.launch.crit) s.crits++;
     s.smashes += f.smashes;
     s.powerBounces += f.powerBounces;
+    s.sweets += f.sweetBounces;
+    s.stunts += f.interactions;
+    const bat = outfit(d).bat;
+    d.bats[bat] = (d.bats[bat] ?? 0) + 1;
+    for (const [id, left] of f.uses) {
+      const used = ABILITY[id].charges - left;
+      if (used > 0) d.powers[id] = (d.powers[id] ?? 0) + used;
+    }
     s.bestCombo = Math.max(s.bestCombo, f.maxCombo);
     s.topMph = Math.max(s.topMph, topMph);
     s.topAltitude = Math.max(s.topAltitude, f.maxAltitude);
@@ -202,6 +242,7 @@ export class Progress {
     for (const id of abilities) if (d.loadout.length < MAX_LOADOUT) d.loadout.push(id);
     for (const t of f.packs) d.loot.packs[t]++;
     const { achievements, rewards } = this.settleRewards();
+    if (achievements.length) xp.push({ label: "Awards", xp: achievements.length * XP.achievement });
     this.commit();
     return {
       ft,
@@ -216,12 +257,17 @@ export class Progress {
       homeRun,
       found: [...f.packs],
       rewards,
+      xpBefore,
+      xp,
     };
   }
 
   /** Banks a finished run. */
   settleRun(run: Run): RunResult {
     const r = settleRun(this.data, run);
+    // Stars can bring a new rank. Awards wait for the next Classic hit.
+    loot.claimRewards(this.data);
+    wearRank(this.data);
     this.commit();
     return r;
   }
@@ -235,6 +281,8 @@ export class Progress {
     for (const a of won) {
       this.data.achievements.push(a.id);
       this.data.coins += a.coins;
+      this.data.stats.totalCoins += a.coins;
+      this.data.xp += XP.achievement;
       if (a.item && !this.data.owned.includes(a.item)) this.data.owned.push(a.item);
     }
     return won;
@@ -279,6 +327,10 @@ export class Progress {
       tips: old.tips,
       modes: old.modes,
       events: old.events,
+      xp: old.xp + XP.induction,
+      rankSeen: old.rankSeen,
+      bats: old.bats,
+      powers: old.powers,
       savedAt: 0,
     };
     for (const slot of Object.keys(old.equipped) as (keyof SaveData["equipped"])[])
@@ -305,9 +357,9 @@ export function upcoming(s: SaveData): Upcoming[] {
   const place = BIOMES.find((b) => b.ft > at);
   const power = ABILITIES.find((a) => a.unlockFt > at);
   const pack = PACKS.find((p) => p.unlockFt > at);
-  const item = ITEMS.filter((i) => !i.rings && i.unlockFt > at && Number.isFinite(i.unlockFt)).sort(
-    (a, b) => a.unlockFt - b.unlockFt,
-  )[0];
+  const item = ITEMS.filter(
+    (i) => !i.rings && !i.rank && i.unlockFt > at && Number.isFinite(i.unlockFt),
+  ).sort((a, b) => a.unlockFt - b.unlockFt)[0];
   const list: Upcoming[] = [];
   if (place) list.push({ icon: "up", kind: "New place", name: place.name, ft: place.ft });
   if (power) list.push({ icon: power.id, kind: "New power", name: power.name, ft: power.unlockFt });

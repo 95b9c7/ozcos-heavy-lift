@@ -94,6 +94,8 @@ export interface ItemDef {
   unlockFt: number;
   /** Awarded only by Hall of Fame inductions. */
   rings?: number;
+  /** Awarded only by reaching this career rank, counted from 1. */
+  rank?: number;
   look: Look;
 }
 
@@ -107,7 +109,8 @@ const item = (
   look: Look,
   blurb: string,
   rings?: number,
-): ItemDef => ({ slot, id, name, rarity, unlockFt, mods, look, blurb, rings });
+  rank?: number,
+): ItemDef => ({ slot, id, name, rarity, unlockFt, mods, look, blurb, rings, rank });
 
 export const ITEMS: ItemDef[] = [
   item(
@@ -200,6 +203,18 @@ export const ITEMS: ItemDef[] = [
     { main: 0xf7c331, accent: 0xffffff, glow: 0xb8780a, kind: "metal" },
     "Solid gold. For inductees only.",
     1,
+  ),
+  item(
+    "bat",
+    "bat-allstar",
+    "All-Star Lumber",
+    "epic",
+    0,
+    { batSpeed: 0.18, precision: 0.2, crit: 0.08 },
+    { main: 0x7a2230, accent: 0xf7c331, kind: "wood" },
+    "Voted in. Turned from a single perfect ash tree.",
+    undefined,
+    6,
   ),
 
   item(
@@ -436,6 +451,18 @@ export const ITEMS: ItemDef[] = [
     "Black and gold. Second induction.",
     2,
   ),
+  item(
+    "uniform",
+    "uni-varsity",
+    "Varsity Blues",
+    "rare",
+    0,
+    { precision: 0.1, bounce: 0.1, earn: 0.1 },
+    { main: 0x2346a8, accent: 0xffd35a, kind: "stripes" },
+    "Letters are earned on the field.",
+    undefined,
+    3,
+  ),
 
   item(
     "accessory",
@@ -537,6 +564,18 @@ export const ITEMS: ItemDef[] = [
     { boost: 0.3, aero: 0.2 },
     { main: 0xe9eef7, accent: 0x5ad7ff, glow: 0x16324a, kind: "dome" },
     "Pressurized. Mostly for effect.",
+  ),
+  item(
+    "helmet",
+    "helm-legend",
+    "Legend's Laurels",
+    "legendary",
+    0,
+    { boost: 0.2, env: 0.2, tough: 0.2 },
+    { main: 0xf7c331, accent: 0xffffff, glow: 0x7a5200, kind: "ridge" },
+    "They named a street after you. Several, actually.",
+    undefined,
+    9,
   ),
   item(
     "trail",

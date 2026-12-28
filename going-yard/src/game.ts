@@ -483,6 +483,7 @@ export class Game {
     this.audio.crowd(r.stars ? 1 : 0.4);
     if (r.record || r.newStars) this.audio.record();
     this.ui.runs.results(run, r);
+    this.ui.promoteSoon();
   }
 
   private showResults(): void {
@@ -508,6 +509,8 @@ export class Game {
       if (!this.engine.impact.update(real)) this.release();
     }
     this.time += real;
+    // Saved along with whatever happens next.
+    this.progress.data.stats.seconds += real;
     let scale = 1;
     if (this.slowMo) {
       const s = this.slowMo;

@@ -290,6 +290,9 @@ export class RunsUI {
               : "Three stars!"
             : "Finish all three for the next set";
     const news = [
+      ...(r.xp
+        ? [`<li class="pk">${icon("trophy")}<span><b>${r.xp} Career XP</b></span></li>`]
+        : []),
       ...(r.tokens
         ? [
             `<li class="pk">${icon("token")}<span><b>${r.tokens} tokens</b> for ${r.newStars === 1 ? "a new star" : `${r.newStars} new stars`}</span></li>`,

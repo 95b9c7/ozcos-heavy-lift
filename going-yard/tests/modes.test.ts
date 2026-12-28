@@ -180,7 +180,11 @@ describe("modes", () => {
       "achievements",
       "equipped",
     ] as const)
-      expect(p.data[k]).toEqual(before[k]);
+      expect(p.data[k]).toEqual(
+        // Coins earned counts every coin, wherever it came from.
+        k === "stats" ? { ...before.stats, totalCoins: p.data.stats.totalCoins } : before[k],
+      );
+    expect(p.data.stats.totalCoins - before.stats.totalCoins).toBe(p.data.coins - before.coins);
   });
   it("pay less than Classic for the time they take", () => {
     const s = newSave();

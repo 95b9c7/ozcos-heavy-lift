@@ -22,11 +22,12 @@ import {
 import { PRESTIGE } from "../config/balance";
 import { BUILD_NAME, GOALS, type GoalId } from "../config/builds";
 import { UPGRADES, type UpgradeId } from "../config/upgrades";
+import { RANKS, XP } from "../config/ranks";
 import type { GearItem } from "../sim/gear";
 import { type Ghost, readGhost } from "../sim/ghost";
 import { EVENT, type EventId } from "../config/events";
 
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 const KEY = "going-yard/save";
 const BACKUP = "going-yard/save.bak";
 /** A save this version cannot read, damaged or from a newer game. Kept as it was, never overwritten by play. */
@@ -75,7 +76,13 @@ export interface LifetimeStats {
   topMph: number;
   topAltitude: number;
   totalFt: number;
+  /** Coins earned from hits, runs and awards. */
   totalCoins: number;
+  coinsSpent: number;
+  sweets: number;
+  stunts: number;
+  /** Seconds with the game open and running. */
+  seconds: number;
 }
 /** One revealed card: a copy already in the locker, or tokens already banked. */
 export type Reveal = { item: string; first: boolean } | { tokens: number; rarity: Rarity };
@@ -146,6 +153,13 @@ export interface SaveData {
   inductions: number;
   worldSeed: number;
   stats: LifetimeStats;
+  /** Career XP. Only ever goes up. */
+  xp: number;
+  /** The highest rank already celebrated, counted from 1. */
+  rankSeen: number;
+  /** Classic hits with each bat, by its definition, and uses of each power. Never reset. */
+  bats: Record<string, number>;
+  powers: Partial<Record<AbilityId, number>>;
   settings: Settings;
   tutorial: number;
   loot: LootSave;
@@ -222,7 +236,15 @@ export function newSave(): SaveData {
       topAltitude: 0,
       totalFt: 0,
       totalCoins: 0,
+      coinsSpent: 0,
+      sweets: 0,
+      stunts: 0,
+      seconds: 0,
     },
+    xp: 0,
+    rankSeen: 1,
+    bats: {},
+    powers: {},
     settings: {
       music: 0.6,
       sfx: 0.9,
@@ -247,6 +269,28 @@ export function newSave(): SaveData {
   };
 }
 
+/** Career XP for what was played before XP existed. Leans low on anything that wasn't recorded. */
+function pastXp(s: Record<string, unknown>): number {
+  const stats = isObj(s.stats) ? s.stats : {};
+  const n = (k: string) => num(stats[k], 0, 1e6);
+  const stars =
+    isObj(s.modes) && isObj(s.modes.stars)
+      ? Object.values(s.modes.stars).reduce((t: number, v) => t + num(v, 0, 3), 0)
+      : 0;
+  const ever = Math.max(num(s.bestFt, 0), num(s.allTimeFt, 0));
+  return Math.floor(
+    n("attempts") * (XP.hit + 20) +
+      n("perfects") * XP.quality.perfect +
+      n("legendaries") * XP.quality.legendary +
+      n("crits") * XP.crit +
+      n("powerBounces") * XP.power +
+      BIOMES.filter((b) => b.ft > 0 && b.ft <= ever).length * XP.discovery +
+      (Array.isArray(s.achievements) ? Math.min(99, s.achievements.length) : 0) * XP.achievement +
+      num(s.inductions, 0, 1e4) * XP.induction +
+      stars * XP.star,
+  );
+}
+
 /** Each entry upgrades a save from that version to the next. */
 const MIGRATIONS: Record<number, (s: Record<string, unknown>) => void> = {
   // Packs arrive. One-time rewards already earned are handed over on load. Repeating ones start
@@ -266,6 +310,10 @@ const MIGRATIONS: Record<number, (s: Record<string, unknown>) => void> = {
   },
   // Modes arrive with nothing played. An empty record is exactly right.
   3: () => {},
+  // Career ranks arrive. Everything already done counts, estimated from the lifetime figures.
+  4: (s) => {
+    s.xp = pastXp(s);
+  },
 };
 
 const num = (v: unknown, fallback: number, max = 1e300) =>
@@ -444,6 +492,14 @@ export function validate(raw: unknown): SaveData | null {
   if (isObj(src.stats))
     for (const k of Object.keys(s.stats) as (keyof LifetimeStats)[])
       s.stats[k] = num(src.stats[k], 0);
+  s.xp = whole(src.xp, 0, 1e12);
+  s.rankSeen = Math.min(RANKS.length, Math.max(1, whole(src.rankSeen, 1)));
+  if (isObj(src.bats))
+    for (const [id, n] of Object.entries(src.bats))
+      if ((ITEM[id] ?? CARD[id])?.slot === "bat") s.bats[id] = whole(n);
+  if (isObj(src.powers))
+    for (const [id, n] of Object.entries(src.powers))
+      if (id in ABILITY) s.powers[id as AbilityId] = whole(n);
   if (isObj(src.settings)) {
     const c = src.settings;
     s.settings.music = num(c.music, s.settings.music, 1);

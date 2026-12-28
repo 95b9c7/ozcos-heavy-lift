@@ -1,6 +1,6 @@
 /**
  * Plays the production build in a real browser, by touch, like a person would.
- * Usage: npm run build && npm run test:e2e [-- play|packs|builds|modes|events|offline|sizes]
+ * Usage: npm run build && npm run test:e2e [-- play|packs|builds|modes|events|career|offline|sizes]
  * Needs Playwright available globally or in the project.
  */
 import { spawn } from "node:child_process";
@@ -226,7 +226,7 @@ async function builds() {
   );
   await tap("[data-a=spend]");
   check((await saved()).upgrades.strength >= 12, "coins can be spread over the upgrades");
-  check((await saved()).version === 4, "and is stored in the new format");
+  check((await saved()).version === 5, "and is stored in the new format");
   await tap("[data-a=close]");
   await tap("[data-a=open][data-v=gear]");
   await tap("[data-a=view][data-v=builds]");
@@ -331,6 +331,58 @@ async function events() {
   await ctx.close();
 }
 
+/** A save from before ranks: promoted once on opening, with everything it had still there. */
+async function career() {
+  const { ctx, page, errors } = await open(320, 568);
+  const tap = (sel) => page.locator(sel).first().dispatchEvent("click");
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("going-yard/save")));
+  await load(page, {
+    version: 4,
+    coins: 4321,
+    bestFt: 60_000,
+    allTimeFt: 60_000,
+    upgrades: { strength: 9 },
+    achievements: ["perfect", "homer", "ft1000", "mile"],
+    stats: { attempts: 41, perfects: 12, powerBounces: 60 },
+    settings: { quality: "low" },
+  });
+  await page.waitForSelector(".promo:not([hidden])");
+  check((await page.textContent(".promo h2")) === "College Prospect", "an old save gets its rank");
+  await sleep(700);
+  await tap("[data-a=promoted]");
+  await page.waitForSelector(".promo", { state: "hidden" });
+  const s = await saved();
+  check(
+    s.coins === 4321 && s.upgrades.strength === 9 && s.bestFt === 60_000,
+    "and keeps its progress",
+  );
+  check(s.owned.includes("uni-varsity"), "with the gear that rank brings");
+  await page.reload();
+  await page.waitForSelector(".play");
+  await sleep(300);
+  check(!(await page.isVisible(".promo")), "the promotion shows once");
+  await tap(".rank-go");
+  for (const v of ["rank", "awards", "stats"]) {
+    await tap(`[data-a=career][data-v=${v}]`);
+    const wide = await page.evaluate(() => {
+      const p = document.querySelector(".panel .scroll");
+      return p.scrollWidth > p.clientWidth + 1;
+    });
+    check(!wide, `the ${v} tab fits the smallest phone`);
+  }
+  await tap(".panel [data-a=play]");
+  check(await swing(page), "a hit");
+  await page.waitForSelector(".sheet:not([hidden]) .xp", { timeout: 90_000 });
+  check((await saved()).xp > s.xp, "earns Career XP");
+  const room = await page.evaluate(
+    () => document.querySelector(".sheet:not([hidden]) .scroll").clientHeight,
+  );
+  await page.screenshot({ path: "shots/career-results.png" });
+  check(room > 70, `and the details can be read on the smallest phone (${room}px)`);
+  check(errors.length === 0, `no errors ${errors.join()}`);
+  await ctx.close();
+}
+
 async function modes() {
   const { ctx, page, errors } = await open(393, 760);
   const tap = (sel) => page.locator(sel).first().dispatchEvent("click");
@@ -431,6 +483,7 @@ try {
     builds,
     modes,
     events,
+    career,
     offline,
     sizes,
   })) {

@@ -11,6 +11,7 @@ import { payoutFor } from "../sim/economy";
 import type { Run } from "../sim/modes";
 import { computeStats } from "../sim/stats";
 import { packUnlocked } from "./loot";
+import { XP } from "../config/ranks";
 import type { SaveData } from "./save";
 
 /** Days of daily results kept. Older days can't be claimed again. */
@@ -30,12 +31,13 @@ export interface RunResult {
   coins: number;
   tokens: number;
   pack: TierId | null;
+  xp: number;
 }
 
 const prizePack = (s: SaveData): TierId =>
   TIERS[Math.max(0, TIERS.filter((t) => packUnlocked(s, t)).length - 2)];
 
-/** What a finished run pays. Classic records, lifetime totals and awards are never touched. */
+/** What a finished run pays. Classic records, swing totals and awards are never touched. */
 export function settleRun(s: SaveData, run: Run): RunResult {
   const { mode, daily } = run.plan;
   const m = s.modes;
@@ -80,6 +82,10 @@ export function settleRun(s: SaveData, run: Run): RunResult {
   }
   coins = Math.floor(coins);
   s.coins += coins;
+  s.stats.totalCoins += coins;
+  // A daily that has nothing left to pay gives no XP either, so it can't be repeated for it.
+  const xp = daily ? newStars * (XP.star + XP.dailyStar) : stars * XP.star;
+  s.xp += xp;
   s.loot.tokens += tokens;
   s.loot.tokensEarned += tokens;
   if (pack) s.loot.packs[pack]++;
@@ -93,6 +99,7 @@ export function settleRun(s: SaveData, run: Run): RunResult {
     coins,
     tokens,
     pack,
+    xp,
   };
 }
 

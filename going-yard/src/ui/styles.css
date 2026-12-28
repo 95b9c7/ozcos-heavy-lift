@@ -1555,3 +1555,211 @@ svg.path .rival-end {
   font-weight: 700;
   font-size: 15px;
 }
+
+/* Career rank */
+.badge {
+  display: block;
+  flex: none;
+  width: 48px;
+  height: 48px;
+}
+.badge text {
+  font: 400 25px/1 var(--display);
+  fill: #fff;
+  paint-order: stroke;
+  stroke: #1b2036;
+  stroke-width: 4px;
+}
+.rank-go {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: conic-gradient(var(--gold) calc(var(--k) * 360deg), #1b2036 0);
+}
+.rank-go .badge {
+  width: 40px;
+  height: 40px;
+}
+.rank-go + .round {
+  margin-left: 0;
+}
+.rank-card,
+.xp {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.rank-card {
+  background: var(--paper);
+  border: 3px solid var(--ink);
+  border-radius: 16px;
+  padding: 12px 14px;
+}
+.rank-card .badge {
+  width: 76px;
+  height: 76px;
+}
+.rank-card > div,
+.xp > div {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+.rank-card h3 {
+  font: 400 25px/1 var(--display);
+}
+.xp {
+  padding: 3px 0 9px;
+}
+.xp p {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  line-height: 1.1;
+}
+.xp strong {
+  color: #1c7a42;
+}
+.xp small {
+  font-size: 14px;
+  line-height: 1.2;
+  color: var(--muted);
+}
+.xp .goal i {
+  transform: scaleX(var(--to));
+  animation: xp 0.9s 0.35s both ease-out;
+}
+@keyframes xp {
+  from {
+    transform: scaleX(var(--from));
+  }
+}
+.ladder {
+  display: grid;
+  gap: 8px;
+}
+.rung {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px;
+  background: var(--paper);
+  border: 3px solid var(--ink);
+  border-radius: 14px;
+}
+.rung > div {
+  flex: 1;
+  min-width: 0;
+}
+.rung h3 {
+  font: 400 19px/1.1 var(--display);
+}
+.rung p {
+  font-size: 15px;
+  color: var(--muted);
+}
+.rung ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 13px;
+  margin-top: 3px;
+  font-size: 15px;
+}
+.rung ul li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.rung ul svg {
+  width: 19px;
+  height: 22px;
+  flex: none;
+}
+.rung > .ic {
+  color: var(--green);
+  width: 22px;
+  height: 22px;
+}
+.rung.now {
+  background: #fff3c4;
+}
+.facts.life {
+  grid-template-columns: 1fr;
+}
+.sheet-over.promo {
+  justify-content: center;
+  text-align: center;
+  background: #1b2036f2;
+}
+.promo-in {
+  display: grid;
+  gap: 13px;
+  justify-items: center;
+  padding-top: var(--top);
+}
+.promo-in .news {
+  width: 100%;
+  margin: 0;
+  color: var(--ink);
+  text-align: left;
+}
+.promo-in .news svg {
+  width: 26px;
+  height: 30px;
+  flex: none;
+}
+.promo-in h2 {
+  font: 400 40px/1 var(--display);
+}
+.promo-top {
+  font: 400 21px/1 var(--display);
+  color: var(--gold);
+}
+.promo-next {
+  color: #c9d3ee;
+}
+.promo-badge {
+  position: relative;
+  animation: promo 0.7s both cubic-bezier(0.2, 1.5, 0.4, 1);
+}
+.promo-badge .badge {
+  position: relative;
+  width: 150px;
+  height: 150px;
+}
+.promo-badge i {
+  position: absolute;
+  inset: -34px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(#ffd24a44 0 10deg, #0000 10deg 30deg);
+  mask: radial-gradient(#000 40%, #0000 70%);
+  animation: promo-rays 14s linear infinite;
+}
+@keyframes promo {
+  from {
+    transform: scale(0.2) rotate(-25deg);
+    opacity: 0;
+  }
+}
+@keyframes promo-rays {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* Short phones: leave room for the details by trimming what sits below them. */
+@media (max-height: 640px) {
+  .sheet .forecast span {
+    font-size: 0;
+  }
+  .sheet .forecast {
+    padding-block: 3px;
+  }
+  .sheet .next .soft {
+    display: none;
+  }
+}

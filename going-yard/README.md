@@ -23,6 +23,7 @@ npm run build:single # one self-contained HTML file in dist-single/ (no offline 
 | `node e2e/play.mjs sizes`   | Small phone to tablet layouts                                     |
 | `node e2e/play.mjs modes`   | Sandbox, a full Target Practice run, leaving a daily              |
 | `node e2e/play.mjs events`  | A Golden Hour, then a hit flown against its ghost                 |
+| `node e2e/play.mjs career`  | An older save gets its rank once, tabs fit, a hit earns XP        |
 | `node e2e/play.mjs packs`   | Opens a pack, reloads mid-reveal, equips a card                   |
 | `npm run sim`               | Bot careers at three skill levels, for tuning the economy         |
 
@@ -59,6 +60,8 @@ src/game.ts  connects them and owns the frame loop
   or ten-minute flights. Distances are arcade thresholds, not astronomy.
 - **World events can't be rerolled.** One Classic hit in eight has one, worked out from the save's world
   seed and its count of finished hits. Reloading or missing changes nothing. See `config/events.ts`.
+- **Career rank only goes up.** XP is separate from records and coins, and an induction leaves it alone.
+  Every number is in `config/ranks.ts`.
 - **The ghost is a recording.** Eight positions a second, packed into a short string in the save. It is
   drawn beside the ball and never touches the simulation.
 - **Encounters are placed ahead of the ball.** Objects are seeded around the predicted landing area so
@@ -118,7 +121,8 @@ for a score, with no idea of rewards or the screen. `src/state/modes.ts` turns a
 tokens and packs. Numbers live in `src/config/modes.ts`.
 
 - **Home Run Derby, Target Practice, Survival and Trick Shot** lend everyone the same club gear, so a
-  score only measures hitting. They never touch Classic records, totals or awards.
+  score only measures hitting. They never touch Classic records, swing totals or awards. Their
+  stars do earn Career XP.
 - **The daily challenge** is made from the device's date: mode, twist, powers, goals, pitches and world.
   Each star pays once per date. There is no server, so scores aren't verified and nothing claims they
   are. Raise `DAILY_VERSION` if a physics change would alter a day.

@@ -79,6 +79,7 @@ export function buyPack(s: SaveData, t: TierId): boolean {
   const price = packPrice(s, t);
   if (!packUnlocked(s, t) || s.coins < price) return false;
   s.coins -= price;
+  s.stats.coinsSpent += price;
   s.loot.packs[t]++;
   return true;
 }
