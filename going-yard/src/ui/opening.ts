@@ -28,8 +28,12 @@ const LIGHTS: string[][] = [
   ["#ffd24a", "#fff2b8", "#ffa31a"],
   ["#ff4a5a", "#7df9ff", "#c77dff", "#ffffff"],
 ];
-/** Seconds of build-up before a card turns itself over. A tap always skips it. */
-const BUILD = [0.12, 0.12, 0.2, 0.45, 0.95, 1.35];
+/**
+ * Seconds of build-up before a card turns itself over. A tap always skips it. Epic and better share
+ * one drum roll: it says something good is coming, and never what.
+ */
+const BUILD = 0.15;
+const DRUM_ROLL = 0.9;
 
 /**
  * The pack-opening scene. By the time it starts, every card it shows is already in the save, so it
@@ -41,7 +45,7 @@ export class Opening {
   private cards: Reveal[] = [];
   private packs = 1;
   private at = -1;
-  private stage: "sealed" | "tearing" | "back" | "front" | "all" = "sealed";
+  private stage: "sealed" | "tearing" | "back" | "turning" | "front" | "all" = "sealed";
   private timer: ReturnType<typeof setTimeout> | undefined;
   private bits: Bit[] = [];
   private running = false;
@@ -81,6 +85,7 @@ export class Opening {
 
   /** A tap anywhere on the table. */
   next(): void {
+    if (this.stage === "turning") return;
     clearTimeout(this.timer);
     if (this.stage === "sealed") {
       this.stage = "tearing";
@@ -106,9 +111,10 @@ export class Opening {
     if (this.at >= this.cards.length) return this.all();
     const c = this.cards[this.at];
     const rarity = "item" in c ? this.card(c).rarity : c.rarity;
-    const rank = rankOf(rarity);
+    const good = rankOf(rarity) >= 3;
     this.stage = "back";
-    this.el.dataset.rank = String(rank);
+    // Nothing on screen may depend on the card until it turns: no color, glow or label.
+    delete this.el.dataset.rank;
     this.el.classList.remove("shown");
     const left = this.cards.length - this.at;
     const face =
@@ -116,23 +122,38 @@ export class Opening {
         ? bigCard(this.card(c), find(this.game.progress.data, c.item))
         : `<article class="card r-${c.rarity}"><div class="card-in"><header><b>Clubhouse Tokens</b></header><div class="art"><span class="coinage">${icon("token")}</span></div><div class="ribbon"><span>${RARITY[c.rarity].name}</span><span>Material</span></div><p class="haul">+${c.tokens}</p><p class="flavor">Level up, polish, reroll or craft any card.</p><footer><span></span><span>In your locker</span></footer></div></article>`;
     const table = this.el.querySelector<HTMLElement>(".table")!;
-    table.innerHTML = `<div class="flipper r-${rarity}"><div class="side back"><div class="card-back"><span>GY</span></div></div><div class="side face" aria-hidden="true">${face}</div></div>`;
+    table.innerHTML = `<div class="flipper"><div class="side back"><div class="card-back"><span>GY</span></div></div><div class="side face" aria-hidden="true">${face}</div></div>`;
     this.tip(this.packs === 1 ? `Card ${this.at + 1} of ${this.cards.length}` : `${left} left`);
     this.hooks.photos(table);
-    const wait = this.calm ? 0.05 : BUILD[rank] + 0.22;
-    if (rank >= 3 && !this.calm) this.game.audio.swell(rank, wait);
+    const wait = this.calm ? 0.05 : (good ? DRUM_ROLL : BUILD) + 0.22;
+    if (good && !this.calm) this.game.audio.swell(3, wait);
     this.timer = setTimeout(() => this.flip(), wait * 1000);
   }
 
+  /** Starts the turn. Color, sparks, sound and stats all wait until the front comes into view. */
   private flip(): void {
+    this.stage = "turning";
+    const card = this.el.querySelector(".flipper")!;
+    const back = card.querySelector(".back")!;
+    card.classList.add("turned");
+    // Follows the animation rather than a clock, so a slow phone can't show the answer early.
+    const wait = () => {
+      if (this.stage !== "turning" || !card.isConnected) return;
+      if (getComputedStyle(back).visibility === "hidden") this.show();
+      else requestAnimationFrame(wait);
+    };
+    requestAnimationFrame(wait);
+  }
+
+  private show(): void {
     const c = this.cards[this.at];
-    const rank = Number(this.el.dataset.rank);
+    const rank = rankOf("item" in c ? this.card(c).rarity : c.rarity);
+    this.el.dataset.rank = String(rank);
     this.stage = "front";
     this.game.audio.flip(rank);
     if (this.game.progress.data.settings.haptics)
       navigator.vibrate?.(rank >= 4 ? [30, 40, 60, 40, 120] : rank >= 2 ? 30 : 10);
     this.el.classList.add("shown");
-    this.el.querySelector(".flipper")!.classList.add("turned");
     this.el.querySelector(".face")!.removeAttribute("aria-hidden");
     this.burst(LIGHTS[rank], [6, 12, 24, 46, 90, 130][rank], 0.42);
     if ("item" in c) {

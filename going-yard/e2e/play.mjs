@@ -129,8 +129,36 @@ async function packs() {
   await page.reload();
   await page.waitForSelector(".sealed");
   check((await saved()) === before, "a reload mid-reveal changes nothing");
+  // Watch every frame: nothing may give a card away before it is edge-on.
+  await page.evaluate(() => {
+    const seen = (window.leaks = { frames: 0, bad: [] });
+    const look = () => {
+      const f = document.querySelector(".flipper");
+      if (f) {
+        const face = getComputedStyle(f.querySelector(".face")).visibility === "visible";
+        const back = getComputedStyle(f.querySelector(".back")).visibility === "visible";
+        if (back) {
+          seen.frames++;
+          if (face) seen.bad.push("face");
+          if (document.querySelector(".verdict")) seen.bad.push("stats");
+          if (document.querySelector(".opening").dataset.rank) seen.bad.push("color");
+          if (/r-(common|rare|epic|legendary|mythic)/.test(f.className)) seen.bad.push("class");
+        }
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+  });
   await tap(".sealed");
   await page.waitForSelector(".flipper.turned", { timeout: 8000 });
+  await page.waitForFunction(
+    () => getComputedStyle(document.querySelector(".turned .face")).visibility === "visible",
+  );
+  const leaks = await page.evaluate(() => window.leaks);
+  check(
+    leaks.frames > 0 && !leaks.bad.length,
+    `a card stays secret until it turns (${leaks.frames} frames) ${[...new Set(leaks.bad)].join()}`,
+  );
   await tap("[data-a=reveal-all]");
   await page.waitForSelector(".haul-all");
   await page.screenshot({ path: "shots/packs.png" });
