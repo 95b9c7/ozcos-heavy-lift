@@ -74,7 +74,10 @@ export function mountDebug(game: Game): void {
     return loot.craft(p.data, id) ?? "";
   };
   const tools: Record<string, () => string | void> = {
-    music: () => mountMusicLab(game.audio),
+    music: () => {
+      body.hidden = true;
+      mountMusicLab(game.audio);
+    },
     grant: () => void (p.data.loot.packs[pick("tier") as TierId] += 1),
     grant10: () => void (p.data.loot.packs[pick("tier") as TierId] += 10),
     open: () => {
